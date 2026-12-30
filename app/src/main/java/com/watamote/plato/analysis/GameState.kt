@@ -15,7 +15,9 @@ data class GameState(
     val screenWidth: Int = 0,
     val screenHeight: Int = 0,
     val fps: Float = 0f,
-    val label: String = ""
+    val label: String = "",
+    val calibrating: Boolean = false,
+    val prompt: String = ""
 ) {
     companion object {
         val EMPTY = GameState(false)
