@@ -34,12 +34,12 @@ class FourDetectorTest {
             disk(grid.center(c, 5 - r), grid.cellRadius, color)
         }
         // Each player's piece next to the avatars; the pill is under mine.
-        disk(Pt(263.5f, 66f), 9f, if (mineOnTheRight) red else yellow)
-        disk(Pt(96.5f, 66f), 9f, if (mineOnTheRight) yellow else red)
+        disk(Pt(263.5f, 65.7f), 8.85f, if (mineOnTheRight) red else yellow)
+        disk(Pt(96.5f, 65.7f), 8.85f, if (mineOnTheRight) yellow else red)
         return Frame(360, 780, pixels)
     }
 
-    private val turn = Turn(null, 223f, 92.5f)
+    private val turn = Turn(null, 223f, 90f)
 
     @Test
     fun readsThePiecesOfBothPlayers() {
