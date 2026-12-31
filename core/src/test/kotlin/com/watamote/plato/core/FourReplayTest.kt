@@ -6,7 +6,7 @@ import java.io.File
 import javax.imageio.ImageIO
 
 /**
- * Reads "4 in a row" screenshots with the exact code shipped in the app:
+ * Reads "4 in a row" and "dots and boxes" screenshots with the exact code shipped in the app:
  * ./gradlew :core:test -Pplato.grids=/path/a.png,/path/b.png
  */
 class FourReplayTest {
@@ -24,6 +24,7 @@ class FourReplayTest {
             val grid = FourDetector.findGrid(frame)
             println("== ${File(path).name}: turn=$turn golf=${SceneDetector.findArena(frame) != null}")
             println("grid=${grid?.let { "${it.left},${it.top} ${it.width}x${it.height}" }}")
+            BoxDetector.findGrid(frame)?.let { showBoxes(frame, it, turn) }
             if (grid == null) continue
             // Off turn there is no pill: look from both sides to check the pieces all the same.
             val views = if (turn != null) listOf(turn) else listOf(Turn(null, 223f, 92.5f), Turn(null, 137f, 92.5f))
@@ -40,5 +41,20 @@ class FourReplayTest {
                 println("advice: column=${a.column + 1} row=${a.row + 1} ${a.outlook} movesToWin=${a.movesToWin} blocks=${a.blocks} avoid=${a.avoid.map { it + 1 }} nodes=${a.nodes}")
             }
         }
+    }
+
+    private fun showBoxes(frame: Frame, grid: BoxGrid, turn: Turn?) {
+        println("boxes: ${grid.columns} x ${grid.rows} at ${grid.left},${grid.top} pitch ${grid.pitch}")
+        val started = System.nanoTime()
+        val board = BoxDetector.read(frame, grid, turn ?: Turn(null, 251.75f, 131f))
+        println("read in ${(System.nanoTime() - started) / 1_000_000} ms, lead ${board?.lead}")
+        if (board == null) return
+        val advised = BoxSolver(grid.layout).advise(BooleanArray(grid.layout.lines) { it in board.drawn }, board.lead, 2000)
+        fun mark(line: Int, drawn: String) = if (line == advised?.line) "*" else if (line in board.drawn) drawn else " "
+        for (r in 0..grid.rows) {
+            println((0 until grid.columns).joinToString("o", "o", "o") { mark(grid.layout.horizontal(it, r), "-") })
+            if (r < grid.rows) println((0..grid.columns).joinToString(" ") { mark(grid.layout.vertical(it, r), "|") })
+        }
+        println("advice: ${advised?.move} ${advised?.boxes} ${advised?.outlook}")
     }
 }

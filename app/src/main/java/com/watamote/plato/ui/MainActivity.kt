@@ -14,13 +14,17 @@ import android.provider.Settings
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.watamote.plato.HelperService
+import com.watamote.plato.Options
 import com.watamote.plato.R
+import com.watamote.plato.TouchService
 import com.watamote.plato.databinding.ActivityMainBinding
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
+    private lateinit var options: Options
 
     private val projectionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -36,6 +40,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        options = Options(this)
 
         binding.btnOverlay.setOnClickListener { requestOverlayPermission() }
         binding.btnNotif.setOnClickListener { requestNotifPermission() }
@@ -44,6 +49,25 @@ class MainActivity : AppCompatActivity() {
             HelperService.stop(this)
             updateStatus(false)
         }
+        binding.switchAlone.setOnClickListener {
+            options.playsAlone = binding.switchAlone.isChecked
+            HelperService.refreshOptions()
+            refreshButtons()
+            if (options.playsAlone && !TouchService.isAllowed(this)) explainTouches()
+        }
+        binding.noteAlone.setOnClickListener {
+            if (options.playsAlone && !TouchService.isAllowed(this)) explainTouches()
+        }
+        if (savedInstanceState == null) answer(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        answer(intent)
+    }
+
+    private fun answer(request: Intent) {
+        if (request.getBooleanExtra(EXTRA_TOUCHES, false)) explainTouches()
     }
 
     override fun onResume() {
@@ -68,6 +92,36 @@ class MainActivity : AppCompatActivity() {
         binding.btnNotif.text = if (notifGranted) "Notifications: autorisées" else getString(
             R.string.permission_notif
         )
+
+        val alone = options.playsAlone
+        val allowed = TouchService.isAllowed(this)
+        binding.switchAlone.isChecked = alone
+        binding.noteAlone.setText(
+            if (!alone) R.string.alone_off else if (allowed) R.string.alone_ready else R.string.alone_not_allowed
+        )
+        binding.noteAlone.setTextColor(getColor(if (alone && !allowed) R.color.warning else R.color.primary))
+    }
+
+    /** Android asks for this one in its own settings, and may first have to be told to trust the app. */
+    private fun explainTouches() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.touches_title)
+            .setMessage(R.string.touches_steps)
+            .setPositiveButton(R.string.touches_open) { _, _ ->
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            .setNeutralButton(R.string.touches_blocked) { _, _ -> explainRestriction() }
+            .show()
+    }
+
+    private fun explainRestriction() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.blocked_title)
+            .setMessage(R.string.blocked_steps)
+            .setPositiveButton(R.string.blocked_open) { _, _ ->
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            }
+            .show()
     }
 
     private fun platoIntent() = packageManager.getLaunchIntentForPackage("com.plato.android")
@@ -120,5 +174,21 @@ class MainActivity : AppCompatActivity() {
             mpm.createScreenCaptureIntent()
         }
         projectionLauncher.launch(request)
+    }
+
+    companion object {
+        private const val EXTRA_TOUCHES = "explain_touches"
+
+        /** From the menu above the game: come back here to explain what to allow. */
+        fun askForTouches(context: Context) {
+            context.startActivity(
+                Intent(context, MainActivity::class.java)
+                    .putExtra(EXTRA_TOUCHES, true)
+                    .addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    )
+            )
+        }
     }
 }

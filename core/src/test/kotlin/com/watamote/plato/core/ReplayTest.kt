@@ -45,7 +45,8 @@ class ReplayTest {
                     "path=${plan?.shot?.map { it.full(scale) }} uncertainFrom=${plan?.uncertainFrom}"
             )
             val aim = scene?.ball?.let { AimReader.read(frame, it) }
-            println("aim=${aim?.let { "%.1f deg %.0f%%".format(-Math.toDegrees(it.angle.toDouble()), it.percent) }}" +
+            val written = aim?.let { StrengthReader.read(Frame(image.width, image.height, full), scale, Pt(scene.ball!!.x * scale, scene.ball!!.y * scale), it.angle) }
+            println("aim=${aim?.let { "%.1f deg %.0f%%".format(-Math.toDegrees(it.angle.toDouble()), ArrowScale().percent(it.tip)) }} written=$written" +
                 " announcing=${scene?.let { SceneDetector.isAnnouncing(frame, it.arena) }}")
             if (scene == null) continue
 

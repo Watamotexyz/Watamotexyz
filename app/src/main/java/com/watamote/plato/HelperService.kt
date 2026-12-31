@@ -1,5 +1,6 @@
 package com.watamote.plato
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -60,15 +61,17 @@ class HelperService : Service() {
         projection = granted
         val screen = ScreenCapture(granted, width, height, metrics.densityDpi, worker)
         capture = screen
-        val watcher = Watcher(this, worker, screen, width) { block -> main.post { overlay?.block() } }
+        val options = Options(this)
+        val watcher = Watcher(this, options, worker, screen, width) { block -> main.post { overlay?.block() } }
         overlay = Overlay(
             this, width, height,
             onTap = { worker.post { watcher.onBubbleTap() } },
             onLongPress = { worker.post { watcher.onBubbleLongPress() } },
-            onScreenTap = { x, y -> worker.post { watcher.onScreenTap(x, y) } }
-        )
+            onScreenTap = { x, y -> worker.post { watcher.onScreenTap(x, y) } },
+            onMenu = { isOpen -> worker.post { watcher.onMenu(isOpen) } }
+        ).apply { setPlaysAlone(options.playsAlone) }
         watcher.start()
-        isRunning = true
+        running = this
         return START_NOT_STICKY
     }
 
@@ -96,7 +99,6 @@ class HelperService : Service() {
     }
 
     override fun onDestroy() {
-        isRunning = false
         worker.removeCallbacksAndMessages(null)
         val closing = capture
         val stopping = projection
@@ -110,6 +112,7 @@ class HelperService : Service() {
         main.removeCallbacksAndMessages(null)
         overlay?.remove()
         overlay = null
+        running = null
         super.onDestroy()
     }
 
@@ -119,9 +122,15 @@ class HelperService : Service() {
         private const val EXTRA_CODE = "result_code"
         private const val EXTRA_DATA = "data"
 
-        @Volatile
-        var isRunning = false
-            private set
+        /** Main thread only. */
+        @SuppressLint("StaticFieldLeak") // cleared when the service stops
+        private var running: HelperService? = null
+        val isRunning get() = running != null
+
+        /** After a change made in the main screen. */
+        fun refreshOptions() {
+            running?.let { it.overlay?.setPlaysAlone(Options(it).playsAlone) }
+        }
 
         fun start(context: Context, resultCode: Int, data: Intent) {
             context.startForegroundService(

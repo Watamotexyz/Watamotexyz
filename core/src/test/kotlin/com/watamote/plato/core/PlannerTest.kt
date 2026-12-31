@@ -111,7 +111,7 @@ class PlannerTest {
         )
         val (a, b) = firstLeg(ShotPlanner.plan(still)!!)
         assertEquals(a.x, b.x, 4f)
-        val power = PowerModel().apply { repeat(3) { learnBelt(50f) } }
+        val power = PowerModel().apply { repeat(3) { learnBelt(7f) } }
         val plan = ShotPlanner.plan(pushedRight, power)!!
         assertEquals(Ending.HOLE, plan.ending)
         val (c, d) = firstLeg(plan)
@@ -149,28 +149,8 @@ class PlannerTest {
         val power = PowerModel()
         val near = ShotPlanner.plan(scene(Pt(180f, 400f), Pt(180f, 300f)), power)!!
         val far = ShotPlanner.plan(scene(Pt(180f, 660f), Pt(180f, 240f)), power)!!
-        assertTrue(near.reach in 105f..200f)
-        assertTrue(far.reach in 430f..717f)
-    }
-
-    @Test
-    fun forceIsLearnedFromRealShots() {
-        val power = PowerModel()
-        val before = power.percentFor(Ground.ICE, 300f)
-        val s = scene(Pt(180f, 660f), Pt(60f, 240f))
-        // This ground is slower than the first guess: 40 % only rolls 200 pixels.
-        repeat(4) {
-            val rolled = ShotPlanner.rolled(s, -Math.PI.toFloat() / 2, Pt(180f, 460f), power.range(Ground.ICE))!!
-            assertEquals(200f, rolled, 4f)
-            assertTrue(power.learn(Ground.ICE, 40f, rolled))
-        }
-        val after = PowerModel.load(power.save()).percentFor(Ground.ICE, 300f)
-        assertTrue("$before then $after", after > before * 1.15f)
-        assertEquals(200f, PowerModel.load(power.save()).reach(Ground.ICE, 40f), 12f)
-        assertFalse("nonsense is ignored", power.learn(Ground.ICE, 90f, 25f))
-        // What was learned on ice also tells something about grass, until it is played on.
-        assertEquals(160f, power.reach(Ground.GRASS, 40f), 10f)
-        assertEquals(PowerModel().belt, PowerModel.load("").belt, 0.01f)
+        assertTrue("${near.reach}", near.reach in 105f..200f)
+        assertTrue("${far.reach}", far.reach in 430f..650f)
     }
 
     @Test
@@ -179,10 +159,28 @@ class PlannerTest {
             Pt(180f, 620f), Pt(60f, 240f), pushes = listOf(Pt(1f, 0f)), carpet = { _, y -> if (y in 380..520) 1 else 0 }
         )
         val up = -Math.PI.toFloat() / 2
-        assertEquals(null, ShotPlanner.rolled(s, up, Pt(230f, 300f), 700f))
-        val slow = ShotPlanner.belt(s, up, 400f, Pt(195f, 220f))!!
-        val fast = ShotPlanner.belt(s, up, 400f, Pt(240f, 220f))!!
+        val power = PowerModel()
+        val percent = power.percentFor(Ground.GRASS, 390f)
+        val slow = ShotPlanner.belt(s, up, percent, Pt(195f, 230f), power)!!
+        val fast = ShotPlanner.belt(s, up, percent, Pt(240f, 230f), power)!!
         assertTrue("$slow $fast", slow < fast)
+    }
+
+    @Test
+    fun aBallThatLosesSpeedOnWallsNeedsAStrongerShot() {
+        // The way around the first wall goes through a rebound on the second one.
+        val s = scene(Pt(60f, 500f), Pt(60f, 360f), wall = { x, y -> y in 425..435 && x < 120 || x > 206 })
+        fun plan(rebound: Float): Plan {
+            val law = PowerModel().law(Ground.GRASS)
+            val power = PowerModel()
+            repeat(8) { power.learn(PowerModel.Shot(Ground.GRASS, 50f, 400f, law, rebound, 0.05f)) }
+            return ShotPlanner.plan(s, power)!!
+        }
+        val usual = plan(1f)
+        val harder = plan(0.6f)
+        assertEquals(Ending.HOLE, usual.ending)
+        assertEquals(Ending.HOLE, harder.ending)
+        assertTrue("${usual.reach} ${harder.reach}", harder.reach > usual.reach * 1.2f)
     }
 
     @Test

@@ -11,6 +11,8 @@ fun argb(r: Int, g: Int, b: Int): Int = (0xff shl 24) or (r shl 16) or (g shl 8)
 internal fun Int.near(r: Int, g: Int, b: Int, tolerance: Int): Boolean =
     abs(red - r) + abs(green - g) + abs(blue - b) <= tolerance
 
+internal fun Int.near(other: Int, tolerance: Int) = near(other.red, other.green, other.blue, tolerance)
+
 internal fun saturation(c: Int): Float {
     val max = maxOf(c.red, c.green, c.blue)
     return if (max == 0) 0f else (max - minOf(c.red, c.green, c.blue)).toFloat() / max

@@ -12,7 +12,7 @@ import android.view.ViewConfiguration
 import kotlin.math.hypot
 
 /**
- * Small draggable button: tap to recompute, long press to show what was detected. Its color tells
+ * Small draggable button: tap for the menu, long press to show what was detected. Its color tells
  * whose turn it is.
  */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
@@ -36,7 +36,19 @@ class BubbleView(
             invalidate()
         }
 
+    /** The games are played without the user, when that is possible. */
+    var playsAlone = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = State.IDLE.color }
+    private val auto = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textAlign = Paint.Align.CENTER
+        isFakeBoldText = true
+    }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         style = Paint.Style.STROKE
@@ -59,6 +71,11 @@ class BubbleView(
         val r = minOf(cx, cy) - 4f
         canvas.drawCircle(cx, cy, r, fill)
         canvas.drawCircle(cx, cy, r, line)
+        if (playsAlone) {
+            auto.textSize = r * 0.62f
+            canvas.drawText("AUTO", cx, cy + r * 0.22f, auto)
+            return
+        }
         canvas.drawLine(cx - r * 0.45f, cy, cx + r * 0.45f, cy, line)
         canvas.drawLine(cx, cy - r * 0.45f, cx, cy + r * 0.45f, line)
     }

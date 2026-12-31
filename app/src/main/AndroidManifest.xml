@@ -32,6 +32,20 @@
             android:name=".HelperService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+
+        <!-- Plays in place of the user, when that was turned on. -->
+        <service
+            android:name=".TouchService"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/touch_service" />
+        </service>
     </application>
 
 </manifest>

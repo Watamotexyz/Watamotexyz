@@ -3,23 +3,27 @@ package com.watamote.plato
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.PixelFormat
+import android.graphics.PointF
 import android.hardware.input.InputManager
 import android.os.Build
+import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 
-/** The two windows above the game: a click-through drawing layer and the button. Main thread only. */
+/** The windows above the game: a click-through drawing layer, the button and its menu. Main thread only. */
 @SuppressLint("ClickableViewAccessibility")
 class Overlay(
     private val context: Context,
-    screenWidth: Int,
+    private val screenWidth: Int,
     screenHeight: Int,
     onTap: () -> Unit,
     onLongPress: () -> Unit,
-    onScreenTap: (x: Float, y: Float) -> Unit
+    onScreenTap: (x: Float, y: Float) -> Unit,
+    /** The menu was opened or closed. */
+    private val onMenu: (isOpen: Boolean) -> Unit
 ) {
     private val windows = context.getSystemService(WindowManager::class.java)
     private val view = OverlayView(context)
@@ -39,6 +43,8 @@ class Overlay(
         bubbleParams.y += dy.toInt()
         moveBubble()
     }
+    private var menu: MenuView? = null
+    private var menuClosedAt = 0L
 
     init {
         view.setOnTouchListener { _, event ->
@@ -60,6 +66,7 @@ class Overlay(
     }
 
     fun setBubbleVisible(visible: Boolean) {
+        closeMenu()
         bubble.visibility = if (visible) View.VISIBLE else View.INVISIBLE
     }
 
@@ -67,7 +74,58 @@ class Overlay(
         bubble.state = state
     }
 
+    fun setPlaysAlone(alone: Boolean) {
+        bubble.playsAlone = alone
+    }
+
+    fun showMenu(items: List<MenuView.Item>) {
+        // Touching the button closes an open menu: do not open it again right away.
+        if (menu != null || SystemClock.uptimeMillis() - menuClosedAt < 400) return closeMenu()
+        val opened = MenuView(context, items, ::closeMenu)
+        opened.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val gap = dp(8)
+        val above = bubbleParams.y - gap - opened.measuredHeight
+        windows.addView(opened, params(
+            WindowManager.LayoutParams.WRAP_CONTENT, BASE_FLAGS or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        ).apply {
+            x = (bubbleParams.x + bubbleParams.width - opened.measuredWidth)
+                .coerceIn(0, maxOf(0, screenWidth - opened.measuredWidth))
+            y = if (above >= 0) above else bubbleParams.y + bubbleParams.height + gap
+        })
+        menu = opened
+        onMenu(true)
+    }
+
+    private fun closeMenu() {
+        menu?.let {
+            windows.removeView(it)
+            menuClosedAt = SystemClock.uptimeMillis()
+            onMenu(false)
+        }
+        menu = null
+    }
+
+    /** Plays in place of the user, without touching our own button by mistake. */
+    fun play(gesture: Gesture) {
+        closeMenu()
+        val hand = TouchService.instance ?: return
+        when (gesture) {
+            is Gesture.Touch -> gesture.places.firstOrNull(::isFree)?.let(hand::touch)
+            // Only the start matters: from there on, the game follows the finger everywhere.
+            is Gesture.Slide ->
+                if (isFree(gesture.from)) hand.slide(gesture.from, gesture.to)
+                else if (isFree(gesture.to)) hand.slide(gesture.to, gesture.from)
+        }
+    }
+
+    private fun isFree(p: PointF): Boolean {
+        val margin = dp(6)
+        return p.x < bubbleParams.x - margin || p.x > bubbleParams.x + bubbleParams.width + margin ||
+            p.y < bubbleParams.y - margin || p.y > bubbleParams.y + bubbleParams.height + margin
+    }
+
     fun remove() {
+        closeMenu()
         windows.removeView(view)
         windows.removeView(bubble)
     }

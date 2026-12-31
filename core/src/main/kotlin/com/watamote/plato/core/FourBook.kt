@@ -32,7 +32,7 @@ internal object FourBook {
     }
 
     /** Swaps the seven 7-bit columns left to right. */
-    private fun mirror(bits: Long): Long {
+    fun mirror(bits: Long): Long {
         var out = 0L
         for (c in 0 until 7) out = out or ((bits ushr 7 * c and 0x7f) shl 7 * (6 - c))
         return out

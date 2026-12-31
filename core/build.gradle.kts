@@ -18,12 +18,12 @@ dependencies {
 }
 
 tasks.test {
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
     // -Pplato.replay=shot.png[@RRGGBB],... replays real screenshots through the analyzer.
     systemProperty("plato.replay", providers.gradleProperty("plato.replay").getOrElse(""))
     systemProperty("plato.out", providers.gradleProperty("plato.out").getOrElse(""))
     systemProperty("plato.grids", providers.gradleProperty("plato.grids").getOrElse(""))
-    // -Pplato.four=positions.txt compares the "4 in a row" solver with exact scores.
-    systemProperty("plato.four", providers.gradleProperty("plato.four").getOrElse(""))
-    systemProperty("plato.nodes", providers.gradleProperty("plato.nodes").getOrElse(""))
+    // -Pplato.skins=3000 checks more made-up boards than the usual 300.
+    systemProperty("plato.skins", providers.gradleProperty("plato.skins").getOrElse(""))
     testLogging { showStandardStreams = true }
 }

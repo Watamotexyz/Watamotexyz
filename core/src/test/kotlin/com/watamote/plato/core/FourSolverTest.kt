@@ -4,12 +4,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
-import java.io.File
+import kotlin.random.Random
 
 class FourSolverTest {
     private val solver = FourSolver()
+    private val quick = FourSolver(choiceMs = 40)
 
     /** Rows from top to bottom, "x" for the player to move, "o" for the opponent. */
     private fun advise(vararg rows: String, budgetMs: Long = 2000): FourAdvice? {
@@ -100,71 +100,88 @@ class FourSolverTest {
         assertTrue(a.blocks)
     }
 
+    private fun column(board: Pair<Long, Long>, c: Int) =
+        FourSolver.possible(board.first or board.second) and (0x3fL shl c * 7)
+
+    /** The board after a move, seen by the next player. */
+    private fun Pair<Long, Long>.play(c: Int) = second to (first or column(this, c))
+
     /**
-     * Compares with exact scores: -Pplato.four=file, lines "moves;s0,..,s6" where the sign tells
-     * win, draw or loss for the player to move and "x" marks a full column.
+     * Lines "moves;s0,..,s6" where the sign tells win, draw or loss for the player to move and "x"
+     * marks a full column. The scores come from another solver.
      */
     @Test
-    fun agreesWithExactScores() {
-        val path = System.getProperty("plato.four").orEmpty()
-        assumeTrue("no reference given", path.isNotEmpty())
-        val limits = System.getProperty("plato.nodes").orEmpty().ifEmpty { "300000,1000000,3000000" }
-        val lines = File(path).readLines().filter { it.isNotBlank() }
-        val failures = limits.split(",").map { it.toLong() }.parallelStream().map { compare(lines, it) }.toList()
-        assertEquals(emptyList<String>(), failures.flatten())
+    fun knowsWhereEveryMoveLeads() {
+        val lines = javaClass.getResourceAsStream("/four_positions.txt")!!.bufferedReader().readLines()
+        assertTrue(lines.size > 200)
+        val proof = FourProof()
+        for (line in lines) {
+            val (moves, scores) = line.split(";")
+            var board = 0L to 0L
+            for (m in moves) board = board.play(m - '0')
+            val exact = scores.split(",").map { it.toIntOrNull()?.let(Integer::signum) }
+            for (c in 0..6) {
+                val after = board.play(c)
+                val found = when {
+                    column(board, c) == 0L -> null
+                    FourSolver.hasFour(after.second) -> 1
+                    else -> -proof.Search(Long.MAX_VALUE).outcome(after.first, after.first or after.second)
+                }
+                assertEquals("$moves then $c", exact[c], found)
+            }
+            val advice = quick.advise(board.first, board.second, 60_000)!!
+            val best = exact.filterNotNull().max()
+            assertEquals("$moves: ${advice.column}", best, exact[advice.column])
+            assertEquals(moves, listOf(Outlook.LOSS, Outlook.DRAW, Outlook.WIN)[best + 1], advice.outlook)
+        }
     }
 
-    /** @return proofs that contradict the reference. */
-    private fun compare(lines: List<String>, limit: Long): List<String> {
-        val report = StringBuilder()
-            val fresh = FourSolver()
-            val total = IntArray(42)
-            val good = IntArray(42)
-            val proven = IntArray(42)
-            val wrongProof = ArrayList<String>()
-            val misses = ArrayList<String>()
-            var nodes = 0L
-            val started = System.nanoTime()
-            for (line in lines) {
-                val (moves, scores) = line.split(";")
-                var me = 0L
-                var other = 0L
-                for (m in moves) {
-                    val piece = FourSolver.possible(me or other) and (0x3fL shl (m - '0') * 7)
-                    val next = other
-                    other = me or piece
-                    me = next
+    /** @return 1 when the helper wins, 0 for a draw, -1 when it loses */
+    private fun game(helperStarts: Boolean, opponent: (Pair<Long, Long>) -> Int): Int {
+        var board = 0L to 0L
+        var ours = helperStarts
+        while (true) {
+            if (FourSolver.possible(board.first or board.second) == 0L) return 0
+            board = board.play(if (ours) quick.advise(board.first, board.second, 60_000)!!.column else opponent(board))
+            if (FourSolver.hasFour(board.second)) return if (ours) 1 else -1
+            ours = !ours
+        }
+    }
+
+    private fun legal(board: Pair<Long, Long>) = (0..6).filter { column(board, it) != 0L }
+
+    @Test
+    fun alwaysWinsWhenItStarts() {
+        val proof = FourProof()
+        for (seed in 1..6) {
+            val random = Random(seed)
+            // Someone who never makes a mistake.
+            val result = game(helperStarts = true) { board ->
+                val outcomes = legal(board).associateWith { c ->
+                    val after = board.play(c)
+                    if (FourSolver.hasFour(after.second)) 1
+                    else -proof.Search(Long.MAX_VALUE).outcome(after.first, after.first or after.second)
                 }
-                val exact = scores.split(",").map { it.toIntOrNull() }
-                val best = exact.filterNotNull().max()
-                val a = fresh.advise(me, other, 60_000, limit)!!
-                nodes += a.nodes
-                val ply = moves.length
-                total[ply]++
-                if (Integer.signum(exact[a.column]!!) == Integer.signum(best)) good[ply]++
-                else misses.add("$moves -> ${a.column} (${a.outlook}, depth ${a.depth}) exact=$scores")
-                val claim = when (a.outlook) {
-                    Outlook.WIN -> 1
-                    Outlook.LOSS -> -1
-                    Outlook.DRAW -> 0
-                    Outlook.UNCLEAR -> null
-                }
-                if (claim != null) {
-                    proven[ply]++
-                    if (claim != Integer.signum(best)) wrongProof.add("$moves claims ${a.outlook} exact=$scores")
-                }
+                outcomes.filterValues { it == outcomes.values.max() }.keys.random(random)
             }
-            val seconds = (System.nanoTime() - started) / 1e9
-            report.appendLine("== $limit nodes: ${good.sum()}/${total.sum()} best result, ${(nodes / seconds / 1e6).toInt()} Mnodes/s")
-            for (from in 0 until 36 step 4) {
-                val r = from until from + 4
-                report.appendLine(
-                    "   plies $from-${from + 3}: good ${r.sumOf { good[it] }}/${r.sumOf { total[it] }}" +
-                        " solved ${r.sumOf { proven[it] }}"
-                )
+            assertEquals(1, result)
+        }
+    }
+
+    /** Whoever starts in the middle can win by playing perfectly, as in a real lost game. People do not. */
+    @Test
+    fun turnsTheGameAroundWhenTheOtherStarts() {
+        val look = FourLookAhead(16)
+        val results = (1..6).map { seed ->
+            val random = Random(seed)
+            game(helperStarts = false) { board ->
+                if (board.second == 0L) 3 else legal(board).maxByOrNull { c ->
+                    val after = board.play(c)
+                    if (FourSolver.hasFour(after.second)) 100_000
+                    else random.nextInt(40) - look.score(after.first, after.first or after.second, 6)
+                }!!
             }
-            misses.take(8).forEach { report.appendLine("   miss $it") }
-            println(report)
-            return wrongProof
+        }
+        assertTrue("$results", results.count { it > 0 } >= 5)
     }
 }

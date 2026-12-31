@@ -47,7 +47,7 @@ object SceneDetector {
         // Closing fills the white text; opening detaches the avatar ring that touches the pill.
         val solid = Grid.open(Grid.close(mask, w, headerHeight, 3), w, headerHeight, 4)
         val pill = Grid.blobs(solid, w, headerHeight, 300)
-            .filter { it.width in 45..110 && it.height in 12..30 && it.fill >= 0.7f }
+            .filter { it.width in 45..110 && it.height in 12..36 && it.fill >= 0.7f }
             .maxByOrNull { it.area } ?: return null
         // The badge sits up and to the right of the pill.
         val x = (pill.minX + pill.maxX + 1) / 2f
@@ -148,6 +148,24 @@ object SceneDetector {
     fun locateBall(f: Frame, arena: Blob, color: Int): Pt? {
         val inside = inside(arena, f.width, f.height)
         return findBall(f, inside, color, if (isFlagLike(color)) findHoles(f, inside) else emptyList())?.center
+    }
+
+    /**
+     * The same while the ball rolls, on a small part of the screen.
+     * @param part what is in [area] of the whole frame
+     */
+    fun locateBall(part: Frame, area: Area, scene: Scene): Pt? {
+        val color = scene.ballColor ?: return null
+        val arena = scene.arena
+        val inside = BooleanArray(part.width * part.height) {
+            val x = it % part.width + area.left
+            val y = it / part.width + area.top
+            x > arena.minX && x < arena.maxX && y > arena.minY && y < arena.maxY
+        }
+        val ball = findBall(part, inside, color, scene.holes.map { Pt(it.x - area.left, it.y - area.top) }) ?: return null
+        // Half a ball is not where the ball is.
+        if (ball.minX == 0 || ball.minY == 0 || ball.maxX == part.width - 1 || ball.maxY == part.height - 1) return null
+        return Pt(ball.center.x + area.left, ball.center.y + area.top)
     }
 
     fun sameBallColor(c: Int, reference: Int): Boolean {
@@ -362,7 +380,7 @@ object SceneDetector {
         return if (hypot(cx - tap.x, cy - tap.y) <= 15f) Pt(cx, cy) else tap
     }
 
-    private inline fun medianColor(
+    internal inline fun medianColor(
         f: Frame, cx: Int, cy: Int, radius: Int, minPixels: Int, accept: (Int) -> Boolean
     ): Int? {
         val picked = ArrayList<Int>()

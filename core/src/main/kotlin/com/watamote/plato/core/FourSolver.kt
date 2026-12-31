@@ -1,11 +1,15 @@
 package com.watamote.plato.core
 
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.exp
+
 enum class Outlook { WIN, DRAW, LOSS, UNCLEAR }
 
 /** What to play in a "4 in a row" position. Rows count from the bottom, columns from the left. */
 class FourAdvice(
     val column: Int,
     val row: Int,
+    /** What happens when nobody makes a mistake from there on; [Outlook.UNCLEAR] when time ran out. */
     val outlook: Outlook,
     /** For a [Outlook.WIN]: how many more pieces of mine it takes, this one included; 0 if unknown. */
     val movesToWin: Int,
@@ -13,278 +17,228 @@ class FourAdvice(
     val blocks: Boolean,
     /** Columns that let the opponent win on the very next move. */
     val avoid: List<Int>,
-    /** Plies looked ahead. */
-    val depth: Int,
     val nodes: Long
 )
 
 /**
- * Bitboard alpha-beta. A deepening look-ahead finds a good move and any quick win; the rest of the
- * budget then tries to prove win, draw or loss all the way to a full grid.
+ * Plays "4 in a row" without mistakes: every move is worked out to the end of the game. When that
+ * leaves nothing to win, it plays the move that people answer wrong the most often.
  *
  * Bit = column * 7 + row; the seventh bit of each column stays empty.
+ * @param choiceMs time to choose between moves that are as good as each other
  */
-class FourSolver(tableBits: Int = 20) {
-    private val shift = 64 - tableBits
-    private val keys = LongArray(1 shl tableBits)
-    private val entries = IntArray(1 shl tableBits)
-    private val orderedMoves = LongArray((CELLS + 1) * COLUMNS)
-    private val orderedScores = IntArray((CELLS + 1) * COLUMNS)
+class FourSolver(private val choiceMs: Long = 1200) {
+    private val proof = FourProof()
+    private val lookAhead = FourLookAhead(18)
+    private val nodes = AtomicLong()
+    private val habits = ThreadLocal.withInitial { FourLookAhead(12) }
 
-    private var nodes = 0L
-    private var nodeLimit = Long.MAX_VALUE
-    private var deadline = 0L
-    private var aborted = false
-
-    /** @return null when the grid is full or already won. */
-    fun advise(mine: Long, theirs: Long, budgetMs: Long, maxNodes: Long = Long.MAX_VALUE): FourAdvice? {
+    /**
+     * @param budgetMs time to take at most; knowing the best result for sure usually takes much less
+     * @return null when the grid is full or already won
+     */
+    fun advise(mine: Long, theirs: Long, budgetMs: Long): FourAdvice? {
         val all = mine or theirs
         val possible = possible(all)
         if (possible == 0L || hasFour(mine) || hasFour(theirs)) return null
-        val stones = java.lang.Long.bitCount(all)
-        nodes = 0
-        aborted = false
-        val start = System.nanoTime()
-        deadline = start + budgetMs * 1_000_000 * LOOK_AHEAD_SHARE / 100
-        nodeLimit = maxNodes / 100 * LOOK_AHEAD_SHARE
+        val deadline = System.nanoTime() + budgetMs * 1_000_000
+        nodes.set(0)
 
-        val threats = winningCells(theirs, all)
+        val threats = winningCells(theirs, all) and possible
         val avoid = (0 until COLUMNS).filter { c ->
             val move = possible and columnMask(c)
             move != 0L && winningCells(theirs, all or move) and possible(all or move) != 0L
         }
-        fun advice(move: Long, score: Int, depth: Int): FourAdvice {
+        fun advice(move: Long, outlook: Outlook, movesToWin: Int = 0): FourAdvice {
             val cell = java.lang.Long.numberOfTrailingZeros(move)
-            val outlook = when {
-                score >= BOOK_WIN -> Outlook.WIN
-                score <= -BOOK_WIN -> Outlook.LOSS
-                stones + depth >= CELLS -> Outlook.DRAW
-                else -> Outlook.UNCLEAR
-            }
-            val movesToWin = if (score >= PROVEN) (WIN - score - stones + 1) / 2 else 0
             return FourAdvice(
                 cell / 7, cell % 7, outlook, movesToWin,
-                blocks = move and threats != 0L, avoid = avoid - cell / 7, depth = depth, nodes = nodes
+                blocks = move and threats != 0L, avoid = avoid - cell / 7, nodes = nodes.get()
             )
         }
 
         val winning = winningCells(mine, all) and possible
-        if (winning != 0L) return advice(java.lang.Long.lowestOneBit(winning), WIN - stones - 1, 1)
+        if (winning != 0L) return advice(java.lang.Long.lowestOneBit(winning), Outlook.WIN, 1)
 
-        // Center first; later iterations start from the previous ranking.
-        var ranking = CENTER_FIRST.map { possible and columnMask(it) }.filter { it != 0L }
-        var best = ranking.first()
-        var bestScore = 0
-        var reached = 0
-        for (depth in 1..CELLS - stones) {
-            val scores = LinkedHashMap<Long, Int>()
-            var alpha = -INFINITY
-            for (move in ranking) {
-                val score = -negamax(theirs, all or move, stones + 1, depth - 1, -INFINITY, -alpha)
-                if (aborted) break
-                scores[move] = score
-                if (score > alpha) alpha = score
+        val moves = moves(if (threats != 0L) threats else possible)
+        val outcomes = outcomes(moves.map { mine or it to (all or it) }, deadline)
+        val unknown = outcomes.any { it == null }
+        val best = outcomes.filterNotNull().maxOrNull()
+        return when {
+            best == 1 -> {
+                val (move, movesToWin) = quickest(theirs, all, moves.filterIndexed { i, _ -> outcomes[i] == 1 }, deadline)
+                advice(move, Outlook.WIN, movesToWin)
             }
-            if (aborted) {
-                // The previous best is searched first, so a better score here is trustworthy.
-                scores.maxByOrNull { it.value }?.let { if (it.value > bestScore && scores.size > 1) best = it.key }
-                break
+            unknown -> {
+                val open = moves.filterIndexed { i, _ -> outcomes[i] != -1 }
+                advice(open.maxByOrNull { -habits.get().score(theirs, all or it, 8) }!!, Outlook.UNCLEAR)
             }
-            ranking = ranking.sortedByDescending { scores.getValue(it) }
-            best = ranking.first()
-            bestScore = scores.getValue(best)
-            reached = depth
-            if (bestScore >= PROVEN || bestScore <= -PROVEN) return advice(best, bestScore, reached)
+            else -> {
+                val equal = moves.filterIndexed { i, _ -> outcomes[i] == best }
+                advice(trickiest(mine, all, equal, deadline), if (best == 0) Outlook.DRAW else Outlook.LOSS)
+            }
         }
-        if (stones + reached >= CELLS) return advice(best, bestScore, reached)
-
-        aborted = false
-        deadline = start + budgetMs * 1_000_000
-        nodeLimit = maxNodes
-        val full = CELLS - stones
-        val goal = Integer.signum(negamax(mine, all, stones, full, -1, 1))
-        if (aborted) return advice(best, bestScore, reached)
-        if (goal < 0) return advice(best, -BOOK_WIN, full)
-        for (move in listOf(best) + (ranking - best)) {
-            val score = -negamax(theirs, all or move, stones + 1, full - 1, -goal, 1 - goal)
-            if (aborted) break
-            if (score >= goal) return advice(move, if (goal > 0) maxOf(score, BOOK_WIN) else 0, full)
-        }
-        return advice(best, bestScore, reached)
     }
 
-    /** Score for the player owning [me], who is to move. */
-    private fun negamax(me: Long, all: Long, stones: Int, depth: Int, alphaIn: Int, betaIn: Int): Int {
-        if (++nodes and 1023L == 0L && (nodes > nodeLimit || System.nanoTime() > deadline)) aborted = true
-        if (aborted) return 0
+    private fun moves(cells: Long) = CENTER_FIRST.map { cells and columnMask(it) }.filter { it != 0L }
 
-        val possible = possible(all)
-        if (possible == 0L) return 0
-        if (winningCells(me, all) and possible != 0L) return WIN - stones - 1
-        val opponent = me xor all
-        val threats = winningCells(opponent, all)
-        var moves = possible
-        val forced = possible and threats
-        if (forced != 0L) {
-            if (forced and (forced - 1) != 0L) return stones + 2 - WIN
-            moves = forced
-        }
-        // Playing right under a winning cell of the opponent hands it over.
-        moves = moves and (threats ushr 1).inv()
-        if (moves == 0L) return stones + 2 - WIN
-        if (stones >= CELLS - 2) return 0
-
-        var alpha = alphaIn
-        var beta = betaIn
-        val ceiling = WIN - stones - 3
-        if (beta > ceiling) {
-            beta = ceiling
-            if (alpha >= beta) return beta
-        }
-        val floor = stones + 4 - WIN
-        if (alpha < floor) {
-            alpha = floor
-            if (alpha >= beta) return alpha
-        }
-        if (depth <= 0) return evaluate(me, opponent, all, stones)
-        // A search meant to reach the full grid can stop where the table has the answer.
-        if (stones == FourBook.PIECES && depth == CELLS - stones) return FourBook.outcome(me, all) * BOOK_WIN
-
-        val key = me + all
-        val slot = (key * HASH ushr shift).toInt()
-        var tableMove = 0L
-        if (keys[slot] == key) {
-            val e = entries[slot]
-            val score = e shr 16
-            if ((e shr 8 and 0xff) >= depth || score >= BOOK_WIN || score <= -BOOK_WIN) {
-                when (e and 3) {
-                    EXACT -> return score
-                    LOWER -> if (score > alpha) alpha = score
-                    UPPER -> if (score < beta) beta = score
-                }
-                if (alpha >= beta) return score
+    /**
+     * Result of each position for the player who has just played: 1 win, 0 draw, -1 loss, or null
+     * when there was not enough time.
+     * @param positions pieces of that player, and all the pieces
+     */
+    private fun outcomes(positions: List<Pair<Long, Long>>, deadline: Long): List<Int?> {
+        val found = arrayOfNulls<Int>(positions.size)
+        java.util.stream.IntStream.range(0, positions.size).parallel().forEach { i ->
+            val (just, all) = positions[i]
+            val search = proof.Search(deadline)
+            try {
+                found[i] = if (hasFour(just)) 1 else -search.outcome(just xor all, all)
+            } catch (e: FourProof.OutOfTime) {
+                // stays unknown
             }
-            tableMove = moves and columnMask(e shr 2 and 7)
+            nodes.addAndGet(search.nodes)
         }
+        return found.toList()
+    }
 
-        // Moves that create the most winning cells first, then the center ones.
-        val base = stones * COLUMNS
-        var count = 0
-        for (c in CENTER_FIRST) {
-            val move = moves and columnMask(c)
-            if (move == 0L) continue
-            val value = if (move == tableMove) 100 else java.lang.Long.bitCount(winningCells(me or move, all or move))
-            var i = count++
-            while (i > 0 && orderedScores[base + i - 1] < value) {
-                orderedScores[base + i] = orderedScores[base + i - 1]
-                orderedMoves[base + i] = orderedMoves[base + i - 1]
-                i--
+    /** Among moves that all win: the one that wins first, and in how many moves if that was seen. */
+    private fun quickest(theirs: Long, all: Long, winners: List<Long>, deadline: Long): Pair<Long, Int> {
+        val stones = java.lang.Long.bitCount(all)
+        lookAhead.deadline = minOf(deadline, System.nanoTime() + choiceMs * 1_000_000 / 3)
+        var ranking = winners
+        try {
+            for (depth in 2..CELLS - stones step 2) {
+                val scores = ranking.associateWith { -lookAhead.score(theirs, all or it, depth) }
+                ranking = ranking.sortedByDescending { scores.getValue(it) }
+                val score = scores.getValue(ranking[0])
+                if (score >= FourLookAhead.SEEN) return ranking[0] to (FourLookAhead.WIN - score - stones + 1) / 2
             }
-            orderedScores[base + i] = value
-            orderedMoves[base + i] = move
+        } catch (e: FourProof.OutOfTime) {
+            // the best so far will do
         }
+        return ranking[0] to 0
+    }
 
-        val alphaStart = alpha
-        var best = -INFINITY
-        var bestMove = 0L
-        for (i in 0 until count) {
-            val move = orderedMoves[base + i]
-            val next = all or move
-            var score: Int
-            if (i == 0) {
-                score = -negamax(opponent, next, stones + 1, depth - 1, -beta, -alpha)
-            } else {
-                score = -negamax(opponent, next, stones + 1, depth - 1, -alpha - 1, -alpha)
-                if (score > alpha && score < beta) {
-                    score = -negamax(opponent, next, stones + 1, depth - 1, -beta, -alpha)
+    // --- When there is nothing to win without help from the other player ---
+
+    /**
+     * Among moves with the same result, the one that brings the most against a person: they do not
+     * see everything, and play what looks good.
+     */
+    private fun trickiest(mine: Long, all: Long, moves: List<Long>, deadline: Long): Long {
+        if (moves.size == 1) return moves[0]
+        val stop = minOf(deadline, System.nanoTime() + choiceMs * 1_000_000)
+        var best = moves[0]
+        for (depth in 0..MAX_TRICKS) {
+            val chances = arrayOfNulls<Float>(moves.size)
+            java.util.stream.IntStream.range(0, moves.size).parallel().forEach { i ->
+                try {
+                    chances[i] = Tricks(stop).after(mine or moves[i], all or moves[i], depth)
+                } catch (e: FourProof.OutOfTime) {
+                    // stays unknown
                 }
             }
-            if (aborted) return 0
-            if (score > best) {
-                best = score
-                bestMove = move
-                if (score > alpha) alpha = score
-                if (alpha >= beta) break
-            }
+            if (chances.any { it == null }) break
+            best = moves[chances.indices.maxByOrNull { chances[it]!! }!!]
         }
-        val flag = if (best <= alphaStart) UPPER else if (best >= beta) LOWER else EXACT
-        keys[slot] = key
-        entries[slot] = (best shl 16) or (depth shl 8) or
-            (java.lang.Long.numberOfTrailingZeros(bestMove) / 7 shl 2) or flag
         return best
     }
 
-    /**
-     * Cells completing a four decide most games: the first player benefits from the ones on odd
-     * rows, the second player from the ones on even rows, because of who is forced to fill below.
-     */
-    private fun evaluate(me: Long, opponent: Long, all: Long, stones: Int): Int {
-        val mine = winningCells(me, all)
-        val theirs = winningCells(opponent, all)
-        val myRows = if (stones % 2 == 0) ODD_ROWS else ODD_ROWS shl 1
-        val theirRows = if (stones % 2 == 0) ODD_ROWS shl 1 else ODD_ROWS
-        return 45 * bits(mine and myRows) + 15 * bits(mine and myRows.inv()) -
-            45 * bits(theirs and theirRows) - 15 * bits(theirs and theirRows.inv()) +
-            placement(me) - placement(opponent)
-    }
+    /** What to expect from a person: 1 when they will surely let us win, 0 when they will surely win. */
+    private inner class Tricks(private val deadline: Long) {
+        private val search = proof.Search(deadline)
+        private val look = habits.get()
 
-    /** Number of possible fours through each occupied cell. */
-    private fun placement(p: Long): Int {
-        var sum = 0
-        for (i in PLACEMENT_MASKS.indices) sum += PLACEMENT_WEIGHTS[i] * bits(p and PLACEMENT_MASKS[i])
-        return sum
-    }
+        /** After our move; they are to play. */
+        fun after(ours: Long, all: Long, depth: Int): Float {
+            val theirs = ours xor all
+            val replies = moves(possible(all))
+            if (replies.isEmpty()) return DRAW_VALUE
+            if (winningCells(theirs, all) and possible(all) != 0L) return 0f
+            val likely = likely(theirs, all, replies)
+            var sum = 0f
+            for ((i, reply) in replies.withIndex()) {
+                if (likely[i] < 0.01f) continue
+                val next = all or reply
+                val outcome = search.outcome(ours, next)
+                sum += likely[i] * when {
+                    outcome > 0 -> 1f
+                    outcome == 0 -> DRAW_VALUE
+                    depth > 0 -> LATER * before(ours, next, depth - 1)
+                    else -> LATER * later(ours, next)
+                }
+            }
+            return sum
+        }
 
-    private fun bits(v: Long) = java.lang.Long.bitCount(v)
+        /** Before our move, in a lost position. */
+        private fun before(ours: Long, all: Long, depth: Int): Float {
+            var best = 0f
+            val possible = possible(all)
+            val threats = winningCells(ours xor all, all) and possible
+            for (move in moves(if (threats != 0L) threats else possible)) {
+                best = maxOf(best, after(ours or move, all or move, depth))
+            }
+            return best
+        }
+
+        /** The same without looking further: the longer it lasts, the more mistakes they can make. */
+        private fun later(ours: Long, all: Long): Float {
+            val stones = java.lang.Long.bitCount(all)
+            val score = look.score(ours, all, 6)
+            val moves = if (score <= -FourLookAhead.SEEN) (score + FourLookAhead.WIN - stones) / 2 else 4 + (CELLS - stones) / 6
+            return 1 - exp(-0.05f * moves)
+        }
+
+        /** How likely a person is to play each move. */
+        private fun likely(theirs: Long, all: Long, replies: List<Long>): FloatArray {
+            val ours = theirs xor all
+            val scores = IntArray(replies.size) { -look.score(ours, all or replies[it], HABIT_DEPTH) }
+            val top = scores.max()
+            val seen = FloatArray(replies.size) { exp((scores[it] - top) / HABIT_SPREAD) }
+            // Now and then they do not look that far.
+            val quick = FloatArray(replies.size) {
+                val next = all or replies[it]
+                if (winningCells(ours, next) and possible(next) != 0L) 0.02f
+                else 4f - kotlin.math.abs(3 - java.lang.Long.numberOfTrailingZeros(replies[it]) / 7)
+            }
+            val seenSum = seen.sum()
+            val quickSum = quick.sum()
+            return FloatArray(replies.size) { 0.8f * seen[it] / seenSum + 0.2f * quick[it] / quickSum }
+        }
+    }
 
     companion object {
         const val COLUMNS = 7
         const val ROWS = 6
-        private const val CELLS = COLUMNS * ROWS
-        private const val WIN = 10_000
-        private const val PROVEN = 9_000 // a win whose distance is known
-        private const val BOOK_WIN = 5_000 // a win of unknown distance
-        private const val INFINITY = 20_000
-        private const val LOOK_AHEAD_SHARE = 35 // percent of the budget
-        private const val EXACT = 1
-        private const val LOWER = 2
-        private const val UPPER = 3
-        private const val HASH = -7046029254386353131L
+        internal const val CELLS = COLUMNS * ROWS
         private const val BOTTOM = 0x0000040810204081L // row 0 of the seven columns
         private const val BOARD = BOTTOM * 0x3f
-        private const val ODD_ROWS = BOTTOM * 0b010101
-        private val CENTER_FIRST = intArrayOf(3, 2, 4, 1, 5, 0, 6)
+        /** Rows 1, 3 and 5, counting from 1. */
+        internal const val ODD_ROWS = BOTTOM * 0b010101
+        internal val CENTER_FIRST = intArrayOf(3, 2, 4, 1, 5, 0, 6)
 
-        private val PLACEMENT_WEIGHTS: IntArray
-        private val PLACEMENT_MASKS: LongArray
-
-        init {
-            val byWeight = java.util.TreeMap<Int, Long>()
-            for (c in 0 until COLUMNS) for (r in 0 until ROWS) {
-                val lines = listOf(1 to 0, 0 to 1, 1 to 1, 1 to -1).sumOf { (dc, dr) ->
-                    (0..3).count { k ->
-                        (0..3).all { c + (it - k) * dc in 0 until COLUMNS && r + (it - k) * dr in 0 until ROWS }
-                    }
-                }
-                byWeight[lines] = (byWeight[lines] ?: 0L) or bit(c, r)
-            }
-            PLACEMENT_WEIGHTS = byWeight.keys.toIntArray()
-            PLACEMENT_MASKS = byWeight.values.toLongArray()
-        }
+        private const val MAX_TRICKS = 3
+        private const val DRAW_VALUE = 0.5f
+        private const val LATER = 0.97f
+        private const val HABIT_DEPTH = 4
+        private const val HABIT_SPREAD = 30f
 
         fun bit(column: Int, row: Int): Long = 1L shl (column * 7 + row)
 
-        private fun columnMask(column: Int): Long = 0x3fL shl (column * 7)
+        internal fun columnMask(column: Int): Long = 0x3fL shl (column * 7)
 
         /** The cells where a piece can land. */
         fun possible(all: Long): Long = (all + BOTTOM) and BOARD
 
         fun hasFour(p: Long): Boolean {
-            for (step in intArrayOf(1, 6, 7, 8)) {
-                val pairs = p and (p ushr step)
-                if (pairs and (pairs ushr 2 * step) != 0L) return true
-            }
-            return false
+            val up = p and (p ushr 1)
+            val falling = p and (p ushr 6)
+            val flat = p and (p ushr 7)
+            val rising = p and (p ushr 8)
+            return (up and (up ushr 2)) or (falling and (falling ushr 12)) or (flat and (flat ushr 14)) or
+                (rising and (rising ushr 16)) != 0L
         }
 
         /** Empty cells, reachable or not, that would complete a four for [p]. */

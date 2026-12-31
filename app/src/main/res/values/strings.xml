@@ -6,8 +6,21 @@
     <string name="open_plato">Ouvrir Plato</string>
     <string name="permission_overlay">Autoriser l\'affichage par-dessus les autres apps</string>
     <string name="permission_notif">Autoriser les notifications</string>
-    <string name="status_idle">Appuie sur Démarrer puis ouvre ta partie dans Plato : mini golf ou Puissance 4. L\'aide apparaît toute seule à ton tour.</string>
-    <string name="status_running">Actif. Retourne dans Plato, l\'aide apparaît à ton tour.\n\nBouton rond : gris = pas ton tour, orange = je réfléchis, vert = à toi de jouer. Touche-le pour recalculer, garde appuyé pour voir ce qui est détecté.</string>
+    <string name="status_idle">Appuie sur Démarrer puis ouvre ta partie dans Plato : Puissance 4, petits carrés ou mini golf. L\'aide apparaît toute seule à ton tour.</string>
+    <string name="status_running">Actif. Retourne dans Plato, l\'aide apparaît à ton tour.\n\nBouton rond : gris = pas ton tour, orange = je réfléchis, vert = à toi de jouer. Touche-le pour ouvrir le menu.</string>
+    <string name="alone">Jouer tout seul</string>
+    <string name="alone_off">Désactivé : je montre quoi jouer, c\'est toi qui joues.</string>
+    <string name="alone_ready">Prêt : à ton tour, je joue à ta place au Puissance 4 et aux petits carrés. Pour arrêter pendant la partie, touche le bouton rond.\n\nÀ garder pour les parties entre amis : contre de vrais joueurs, c\'est de la triche et Plato pourrait bloquer ton compte.</string>
+    <string name="alone_not_allowed">Il manque ton autorisation. Touche ici.</string>
+    <string name="touches_title">Autoriser à toucher l\'écran</string>
+    <string name="touches_steps">Pour jouer à ta place, je dois pouvoir toucher l\'écran. Android range cette autorisation dans l\'accessibilité :\n\n1. Ouvre les réglages avec le bouton ci-dessous.\n2. Choisis « Plato Helper », souvent rangé dans « Applications installées » ou « Applications téléchargées ».\n3. Active-le et accepte.\n4. Reviens ici.\n\nSi Android refuse avec « Paramètre restreint », ou si la ligne est grisée, reviens ici et touche « C\'est bloqué ».</string>
+    <string name="touches_open">Ouvrir les réglages</string>
+    <string name="touches_blocked">C\'est bloqué</string>
+    <string name="blocked_title">Débloquer l\'autorisation</string>
+    <string name="blocked_steps">Android bloque cette autorisation pour les applis installées à la main. Pour la débloquer :\n\n1. Essaie d\'abord d\'activer « Plato Helper » dans l\'accessibilité : Android doit t\'avoir montré le refus une fois.\n2. Ouvre la fiche de l\'appli avec le bouton ci-dessous.\n3. Touche les trois points en haut à droite, puis « Autoriser les paramètres restreints ».\n4. Retourne activer « Plato Helper » dans l\'accessibilité.</string>
+    <string name="blocked_open">Ouvrir la fiche de l\'appli</string>
+    <string name="touch_service_summary">Joue à ta place dans Plato</string>
+    <string name="touch_service_description">Permet à Plato Helper de toucher l\'écran à ta place au Puissance 4 et aux petits carrés, seulement quand « Jouer tout seul » est activé et que c\'est ton tour. L\'appli ne lit pas le contenu des autres applis avec cette autorisation.</string>
     <string name="channel_capture">Capture d\'écran</string>
     <string name="notif_capture_title">Analyse de Plato</string>
     <string name="notif_capture_text">Capture d\'écran active pour calculer le meilleur coup.</string>

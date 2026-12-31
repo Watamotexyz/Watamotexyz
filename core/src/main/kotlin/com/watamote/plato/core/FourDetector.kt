@@ -174,7 +174,7 @@ object FourDetector {
      * What a piece looks like, whatever its size: the average colors of a few patches in the middle
      * of it. The edge is left out, since some boards cover it.
      */
-    internal class Look(f: Frame, x: Float, y: Float, radius: Float) {
+    private class Look(f: Frame, x: Float, y: Float, radius: Float) {
         private val colors = FloatArray(PATCHES.size * 3)
         private val mean = FloatArray(3)
         /** How far the patches are from the mean color. */
@@ -217,25 +217,6 @@ object FourDetector {
         val all = b.mine or b.theirs
         val lead = java.lang.Long.bitCount(b.theirs) - java.lang.Long.bitCount(b.mine)
         return FourSolver.possible(all) and all == 0L && lead in 0..1
-    }
-
-    private fun Frame.at(x: Int, y: Int) = pixels[y.coerceIn(0, height - 1) * width + x.coerceIn(0, width - 1)]
-
-    private fun Int.near(other: Int, tolerance: Int) = near(other.red, other.green, other.blue, tolerance)
-
-    /** Adds the color at a point between pixels to [sum]. */
-    private fun Frame.blend(x: Float, y: Float, sum: FloatArray, at: Int) {
-        val left = (x - 0.5f).toInt()
-        val top = (y - 0.5f).toInt()
-        val fx = x - 0.5f - left
-        val fy = y - 0.5f - top
-        for (corner in 0..3) {
-            val c = at(left + corner % 2, top + corner / 2)
-            val w = (if (corner % 2 == 0) 1 - fx else fx) * (if (corner / 2 == 0) 1 - fy else fy)
-            sum[at] += w * c.red
-            sum[at + 1] += w * c.green
-            sum[at + 2] += w * c.blue
-        }
     }
 
     private const val DIRECTIONS = 16

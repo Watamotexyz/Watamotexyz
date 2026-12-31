@@ -30,15 +30,21 @@ class OverlayContent(
     val prompt: String? = null,
     val golf: GolfDrawing? = null,
     val four: FourDrawing? = null,
+    val box: BoxDrawing? = null,
     val debug: Bitmap? = null,
-    val debugScale: Float = 1f
+    val debugScale: Float = 1f,
+    /** Small lines at the bottom, to check what was measured. */
+    val notes: List<String> = emptyList()
 )
 
 class GolfDrawing(
-    val ball: PointF,
     val ballRadius: Float,
+    /** The player is pulling back: the game writes the strength next to the ball. */
+    val aiming: Boolean,
     /** Where the tip of the game's white arrow must be: right direction and right strength. */
     val target: PointF,
+    /** From the ball to the tip of the arrow at full strength. */
+    val longest: Float,
     val aligned: Boolean,
     val shot: List<PointF>,
     /** The ball stops at the end of [shot] instead of reaching a hole or a portal. */
@@ -56,6 +62,16 @@ class FourDrawing(
     /** Pieces as they were recognized, to check them. */
     val mine: List<PointF> = emptyList(),
     val theirs: List<PointF> = emptyList()
+)
+
+/** The line to draw between two dots. */
+class BoxDrawing(
+    val from: PointF,
+    val to: PointF,
+    /** Distance between two dots. */
+    val pitch: Float,
+    /** Lines as they were recognized, to check them. */
+    val known: List<Pair<PointF, PointF>> = emptyList()
 )
 
 class OverlayView(context: Context) : View(context) {
@@ -90,7 +106,8 @@ class OverlayView(context: Context) : View(context) {
     private val green = Color.rgb(50, 255, 80)
     private val pathShadow = stroke(dark, 11f)
     private val path = stroke(AimReader.GUIDE_COLOR, 7f)
-    private val guide = stroke(AimReader.GUIDE_COLOR, 3.5f)
+    private val railShadow = stroke(dark, 6f)
+    private val rail = stroke(AimReader.GUIDE_COLOR, 3.5f)
     private val dashes = DashPathEffect(floatArrayOf(18f, 18f), 0f)
     private val nextShadow = stroke(dark, 7f).apply { pathEffect = dashes; strokeCap = Paint.Cap.BUTT }
     private val next = stroke(AimReader.GUIDE_COLOR, 4f).apply { pathEffect = dashes; strokeCap = Paint.Cap.BUTT }
@@ -101,6 +118,8 @@ class OverlayView(context: Context) : View(context) {
     private val targetGood = stroke(Color.rgb(0, 210, 70), 6f)
     private val cross = stroke(Color.rgb(255, 70, 70), 9f)
     private val pick = fill(green)
+    private val linkShadow = stroke(dark, 1f)
+    private val link = stroke(Color.rgb(0, 190, 70), 1f)
     private val panel = fill(Color.argb(195, 0, 0, 0))
     private val title = text(20f).apply { isFakeBoldText = true }
     private val subtitle = text(13f).apply { color = Color.rgb(225, 225, 225) }
@@ -122,6 +141,10 @@ class OverlayView(context: Context) : View(context) {
         }
         c.golf?.let { drawGolf(canvas, it) }
         c.four?.let { drawFour(canvas, it) }
+        c.box?.let { drawBox(canvas, it) }
+        for ((i, note) in c.notes.asReversed().withIndex()) {
+            drawNote(canvas, centerX, location[1] + height - sp(70f + 20f * i), note)
+        }
         c.title?.let { drawText(canvas, centerX, c.textY, it, c.subtitle, c.good) }
     }
 
@@ -132,18 +155,22 @@ class OverlayView(context: Context) : View(context) {
             canvas.drawPath(line, next)
         }
 
-        // Only a thin line where the white arrow will be: the arrow must stay visible, for the
-        // player and for AimReader.
+        // Two rails where the white arrow will be: it must stay visible between them up to its tip,
+        // for the player and for AimReader.
         val (from, to) = g.shot
         val angle = atan2(to.y - from.y, to.x - from.x)
         val leg = hypot(to.x - from.x, to.y - from.y)
         val arrow = hypot(g.target.x - from.x, g.target.y - from.y)
-        fun along(distance: Float) = PointF(from.x + distance * cos(angle), from.y + distance * sin(angle))
-        val start = along(g.ballRadius + 12f)
-        val end = along(arrow)
-        canvas.drawLine(start.x, start.y, end.x, end.y, guide)
-        val afterTarget = arrow + TARGET_RADIUS + 8f
-        val rest = if (leg > afterTarget) listOf(along(afterTarget)) + g.shot.drop(1) else g.shot.drop(1)
+        fun along(distance: Float, side: Float = 0f) = PointF(
+            from.x + distance * cos(angle) - side * sin(angle), from.y + distance * sin(angle) + side * cos(angle)
+        )
+        val pieces = listOf(g.ballRadius + 14f to arrow - TARGET_RADIUS - 5f, arrow + TARGET_RADIUS + 5f to minOf(leg, g.longest))
+        for (paint in listOf(railShadow, rail)) for ((start, end) in pieces) if (end > start) for (side in listOf(-1, 1)) {
+            val a = along(start, side * (g.ballRadius + 1f))
+            val b = along(end, side * (g.ballRadius + 1f))
+            canvas.drawLine(a.x, a.y, b.x, b.y, paint)
+        }
+        val rest = if (leg > g.longest) listOf(along(g.longest)) + g.shot.drop(1) else g.shot.drop(1)
         if (rest.size > 1) {
             val line = pathOf(rest)
             canvas.drawPath(line, pathShadow)
@@ -151,13 +178,14 @@ class OverlayView(context: Context) : View(context) {
         }
         if (g.stops) canvas.drawCircle(g.shot.last().x, g.shot.last().y, 18f, path)
 
-        canvas.drawCircle(from.x, from.y, g.ballRadius + 10f, ballRing)
-        // Open on the side the arrow comes from.
-        val opening = angle * 180 / PI.toFloat() + 180f
+        if (!g.aiming) canvas.drawCircle(from.x, from.y, g.ballRadius + 7f, ballRing)
+        // Open where the arrow comes from, and where it goes when it is too long.
+        val opening = angle * 180 / PI.toFloat()
         val r = TARGET_RADIUS
         val box = RectF(g.target.x - r, g.target.y - r, g.target.x + r, g.target.y + r)
-        canvas.drawArc(box, opening + 45f, 270f, false, targetShadow)
-        canvas.drawArc(box, opening + 45f, 270f, false, if (g.aligned) targetGood else target)
+        for (paint in listOf(targetShadow, if (g.aligned) targetGood else target)) for (half in listOf(0f, 180f)) {
+            canvas.drawArc(box, opening + half + 38f, 104f, false, paint)
+        }
     }
 
     private fun drawFour(canvas: Canvas, f: FourDrawing) {
@@ -186,6 +214,23 @@ class OverlayView(context: Context) : View(context) {
         ballRing.strokeWidth = 5f
         for (p in f.mine) canvas.drawCircle(p.x, p.y, r * 0.9f, targetGood)
         for (p in f.theirs) canvas.drawCircle(p.x, p.y, r * 0.9f, cross)
+    }
+
+    /** Around the two dots and what joins them, which stays untouched: that is where lines are recognized. */
+    private fun drawBox(canvas: Canvas, b: BoxDrawing) {
+        for ((from, to) in b.known) canvas.drawLine(from.x, from.y, to.x, to.y, cross)
+        val r = b.pitch * 0.263f
+        val around = RectF(minOf(b.from.x, b.to.x) - r, minOf(b.from.y, b.to.y) - r, maxOf(b.from.x, b.to.x) + r, maxOf(b.from.y, b.to.y) + r)
+        linkShadow.strokeWidth = b.pitch * 0.066f
+        link.strokeWidth = b.pitch * 0.042f
+        canvas.drawRoundRect(around, r, r, linkShadow)
+        canvas.drawRoundRect(around, r, r, link)
+    }
+
+    private fun drawNote(canvas: Canvas, x: Float, y: Float, note: String) {
+        val half = subtitle.measureText(note) / 2 + sp(8f)
+        canvas.drawRect(x - half, y - sp(14f), x + half, y + sp(6f), panel)
+        canvas.drawText(note, x, y, subtitle)
     }
 
     private fun drawText(canvas: Canvas, x: Float, y: Float, line: String, detail: String?, good: Boolean) {
