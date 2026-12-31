@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -13,9 +14,8 @@ import android.provider.Settings
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
-import com.watamote.plato.capture.CaptureService
+import com.watamote.plato.HelperService
 import com.watamote.plato.databinding.ActivityMainBinding
-import com.watamote.plato.overlay.OverlayService
 
 class MainActivity : AppCompatActivity() {
 
@@ -25,8 +25,7 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
-            CaptureService.start(this, result.resultCode, result.data!!)
-            OverlayService.start(this)
+            HelperService.start(this, result.resultCode, result.data!!)
             updateStatus(true)
         }
     }
@@ -40,8 +39,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnNotif.setOnClickListener { requestNotifPermission() }
         binding.btnStart.setOnClickListener { startCaptureFlow() }
         binding.btnStop.setOnClickListener {
-            CaptureService.stop(this)
-            OverlayService.stop(this)
+            HelperService.stop(this)
             updateStatus(false)
         }
     }
@@ -104,6 +102,12 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        projectionLauncher.launch(mpm.createScreenCaptureIntent())
+        // Android 14+ may offer to share a single app, which would shift every coordinate.
+        val request = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+        } else {
+            mpm.createScreenCaptureIntent()
+        }
+        projectionLauncher.launch(request)
     }
 }

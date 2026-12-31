@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "PlatoHelper"
-include(":app")
+include(":app", ":core")

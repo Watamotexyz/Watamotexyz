@@ -1,0 +1,95 @@
+package com.watamote.plato.core
+
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.awt.BasicStroke
+import java.awt.Color
+import java.awt.Graphics2D
+import java.awt.RenderingHints
+import java.io.File
+import javax.imageio.ImageIO
+import kotlin.math.roundToInt
+
+/**
+ * Replays real screenshots through the exact analyzer shipped in the app and writes annotated
+ * images. Run with:
+ * ./gradlew :core:test -Pplato.replay=/path/a.png,/path/b.png@B818F8 -Pplato.out=/some/dir
+ */
+class ReplayTest {
+    @Test
+    fun replay() {
+        val inputs = System.getProperty("plato.replay").orEmpty().split(",").filter { it.isNotBlank() }
+        assumeTrue("no screenshot given", inputs.isNotEmpty())
+        val outDir = File(System.getProperty("plato.out").orEmpty().ifEmpty { "build/replay" }).apply { mkdirs() }
+
+        for (input in inputs) {
+            val parts = input.split("@")
+            val file = File(parts[0])
+            val image = ImageIO.read(file)
+            val full = image.getRGB(0, 0, image.width, image.height, null, 0, image.width)
+            val started = System.currentTimeMillis()
+            val frame = Frame.downscale(full, image.width, image.height)
+            val turn = SceneDetector.detectTurn(frame)
+            val color = parts.getOrNull(1)?.let { it.toInt(16) or (0xff shl 24) } ?: turn?.ballColor
+            val scene = SceneDetector.detect(frame, color)
+            val plan = scene?.let { ShotPlanner.plan(it) }
+            val millis = System.currentTimeMillis() - started
+
+            val scale = image.width / Frame.WORK_WIDTH.toFloat()
+            println("== ${file.name}: ${millis} ms")
+            println("turn=${turn != null} badge=${turn?.ballColor?.let { Integer.toHexString(it) }}")
+            println("arena=${scene?.arena?.let { "${it.minX},${it.minY}..${it.maxX},${it.maxY}" }}")
+            println("ball=${scene?.ball?.full(scale)} holes=${scene?.holes?.map { it.full(scale) }}")
+            println(
+                "plan: sinks=${plan?.sinks} bounces=${plan?.bounces} tolerance=${plan?.toleranceDeg} " +
+                    "stop=${plan?.shot?.last()?.full(scale)} routeSegments=${plan?.route?.size?.minus(1)}"
+            )
+            if (scene == null) continue
+
+            val g = image.createGraphics()
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+            paint(g, scene.walls, scene.width, scale, Color(255, 0, 255, 110))
+            paint(g, scene.obstacles, scene.width, scale, Color(255, 0, 0, 120))
+            paint(g, scene.arrows, scene.width, scale, Color(255, 160, 0, 80))
+            paint(g, scene.water, scene.width, scale, Color(0, 0, 160, 90))
+            scene.ball?.let { ring(g, it, scale, scene.ballRadius + 5, Color.GREEN) }
+            scene.holes.forEach { ring(g, it, scale, 11f, Color.CYAN) }
+            if (plan != null) {
+                g.stroke = BasicStroke(5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 10f, floatArrayOf(14f, 12f), 0f)
+                g.color = Color.WHITE
+                line(g, plan.route, scale)
+                g.stroke = BasicStroke(8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
+                g.color = Color.YELLOW
+                line(g, plan.shot, scale)
+                ring(g, plan.shot.last(), scale, 8f, Color.YELLOW)
+            }
+            g.dispose()
+            ImageIO.write(image, "png", File(outDir, "replay_${file.nameWithoutExtension}.png"))
+        }
+    }
+
+    private fun Pt.full(scale: Float) = "(${(x * scale).roundToInt()},${(y * scale).roundToInt()})"
+
+    private fun paint(g: Graphics2D, mask: BooleanArray, width: Int, scale: Float, color: Color) {
+        g.color = color
+        for (i in mask.indices) {
+            if (mask[i]) g.fillRect((i % width * scale).toInt(), (i / width * scale).toInt(), scale.roundToInt(), scale.roundToInt())
+        }
+    }
+
+    private fun ring(g: Graphics2D, p: Pt, scale: Float, radius: Float, color: Color) {
+        g.stroke = BasicStroke(5f)
+        g.color = color
+        val r = (radius * scale).toInt()
+        g.drawOval((p.x * scale).toInt() - r, (p.y * scale).toInt() - r, 2 * r, 2 * r)
+    }
+
+    private fun line(g: Graphics2D, points: List<Pt>, scale: Float) {
+        if (points.size < 2) return
+        g.drawPolyline(
+            IntArray(points.size) { (points[it].x * scale).toInt() },
+            IntArray(points.size) { (points[it].y * scale).toInt() },
+            points.size
+        )
+    }
+}

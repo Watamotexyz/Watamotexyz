@@ -1,0 +1,78 @@
+package com.watamote.plato
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import kotlin.math.hypot
+
+/** Small draggable button: tap to recompute, long press to show what was detected. */
+@SuppressLint("ViewConstructor", "ClickableViewAccessibility")
+class BubbleView(
+    context: Context,
+    private val onTap: () -> Unit,
+    private val onLongPress: () -> Unit,
+    private val onDrag: (dx: Float, dy: Float) -> Unit
+) : View(context) {
+
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(225, 76, 175, 80) }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = 5f
+    }
+
+    private var lastX = 0f
+    private var lastY = 0f
+    private var moved = false
+    private var longPressed = false
+    private val longPress = Runnable {
+        longPressed = true
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        onLongPress()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val cx = width / 2f
+        val cy = height / 2f
+        val r = minOf(cx, cy) - 4f
+        canvas.drawCircle(cx, cy, r, fill)
+        canvas.drawCircle(cx, cy, r, line)
+        canvas.drawLine(cx - r * 0.45f, cy, cx + r * 0.45f, cy, line)
+        canvas.drawLine(cx, cy - r * 0.45f, cx, cy + r * 0.45f, line)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                lastX = event.rawX
+                lastY = event.rawY
+                moved = false
+                longPressed = false
+                postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = event.rawX - lastX
+                val dy = event.rawY - lastY
+                if (moved || hypot(dx, dy) > ViewConfiguration.get(context).scaledTouchSlop) {
+                    removeCallbacks(longPress)
+                    moved = true
+                    onDrag(dx, dy)
+                    lastX = event.rawX
+                    lastY = event.rawY
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                removeCallbacks(longPress)
+                if (!moved && !longPressed) onTap()
+            }
+            MotionEvent.ACTION_CANCEL -> removeCallbacks(longPress)
+        }
+        return true
+    }
+}
