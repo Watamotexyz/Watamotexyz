@@ -15,10 +15,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.watamote.plato.Hand
 import com.watamote.plato.HelperService
 import com.watamote.plato.Options
 import com.watamote.plato.R
-import com.watamote.plato.TouchService
 import com.watamote.plato.databinding.ActivityMainBinding
 
 class MainActivity : AppCompatActivity() {
@@ -53,11 +53,9 @@ class MainActivity : AppCompatActivity() {
             options.playsAlone = binding.switchAlone.isChecked
             HelperService.refreshOptions()
             refreshButtons()
-            if (options.playsAlone && !TouchService.isAllowed(this)) explainTouches()
+            prepareHand()
         }
-        binding.noteAlone.setOnClickListener {
-            if (options.playsAlone && !TouchService.isAllowed(this)) explainTouches()
-        }
+        binding.noteAlone.setOnClickListener { prepareHand() }
         if (savedInstanceState == null) answer(intent)
     }
 
@@ -67,7 +65,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun answer(request: Intent) {
-        if (request.getBooleanExtra(EXTRA_TOUCHES, false)) explainTouches()
+        if (request.getBooleanExtra(EXTRA_HAND, false)) prepareHand()
     }
 
     override fun onResume() {
@@ -94,34 +92,32 @@ class MainActivity : AppCompatActivity() {
         )
 
         val alone = options.playsAlone
-        val allowed = TouchService.isAllowed(this)
+        val hand = Hand.state(this)
         binding.switchAlone.isChecked = alone
         binding.noteAlone.setText(
-            if (!alone) R.string.alone_off else if (allowed) R.string.alone_ready else R.string.alone_not_allowed
+            when {
+                !alone -> R.string.alone_off
+                hand == Hand.State.MISSING -> R.string.alone_missing
+                hand == Hand.State.NOT_ALLOWED -> R.string.alone_not_allowed
+                else -> R.string.alone_ready
+            }
         )
-        binding.noteAlone.setTextColor(getColor(if (alone && !allowed) R.color.warning else R.color.primary))
+        val isWaiting = alone && hand != Hand.State.READY
+        binding.noteAlone.setTextColor(getColor(if (isWaiting) R.color.warning else R.color.primary))
     }
 
-    /** Android asks for this one in its own settings, and may first have to be told to trust the app. */
-    private fun explainTouches() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.touches_title)
-            .setMessage(R.string.touches_steps)
-            .setPositiveButton(R.string.touches_open) { _, _ ->
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }
-            .setNeutralButton(R.string.touches_blocked) { _, _ -> explainRestriction() }
-            .show()
-    }
-
-    private fun explainRestriction() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.blocked_title)
-            .setMessage(R.string.blocked_steps)
-            .setPositiveButton(R.string.blocked_open) { _, _ ->
-                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-            }
-            .show()
+    /** Playing alone goes through the small app "Plato Auto": says what is missing, if anything. */
+    private fun prepareHand() {
+        if (!options.playsAlone) return
+        when (Hand.state(this)) {
+            Hand.State.READY -> Unit
+            Hand.State.NOT_ALLOWED -> Hand.open(this)?.let(::startActivity)
+            Hand.State.MISSING -> MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.hand_title)
+                .setMessage(R.string.hand_missing)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+        }
     }
 
     private fun platoIntent() = packageManager.getLaunchIntentForPackage("com.plato.android")
@@ -177,13 +173,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val EXTRA_TOUCHES = "explain_touches"
+        private const val EXTRA_HAND = "prepare_hand"
 
-        /** From the menu above the game: come back here to explain what to allow. */
-        fun askForTouches(context: Context) {
+        /** From the menu above the game: come back here to say what is missing. */
+        fun askForHand(context: Context) {
             context.startActivity(
                 Intent(context, MainActivity::class.java)
-                    .putExtra(EXTRA_TOUCHES, true)
+                    .putExtra(EXTRA_HAND, true)
                     .addFlags(
                         Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
                             Intent.FLAG_ACTIVITY_SINGLE_TOP

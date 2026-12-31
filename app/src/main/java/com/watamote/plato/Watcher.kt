@@ -97,7 +97,7 @@ class Watcher(
         val alone = !options.playsAlone
         options.playsAlone = alone
         ui { setPlaysAlone(alone) }
-        if (alone && !TouchService.isAllowed(context)) MainActivity.askForTouches(context)
+        if (alone && !Hand.isReady(context)) MainActivity.askForHand(context)
         // The advice on screen says who is going to play.
         worker.post { if (mode == Mode.PLAYING) recompute() }
     }

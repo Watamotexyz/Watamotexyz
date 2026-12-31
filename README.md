@@ -37,10 +37,14 @@ tout premier coup sur un type de sol.
 
 ## Jouer tout seul
 Au Puissance 4 et aux petits carrés, l'appli peut aussi toucher l'écran à ta place. C'est coupé au
-départ ; l'interrupteur est dans l'appli et dans le menu du bouton rond. Android demande pour ça
-l'autorisation d'accessibilité, et peut d'abord la refuser à une appli installée à la main
-(« Paramètre restreint ») : l'appli explique comment la débloquer. Le service d'accessibilité ne
-sert qu'à toucher l'écran, il ne lit rien.
+départ ; l'interrupteur est dans l'appli et dans le menu du bouton rond.
+
+Android réserve ça à l'autorisation d'accessibilité, et Play Protect bloque les applis installées à
+la main qui la demandent. Elle est donc dans une petite appli à part, facultative, **Plato Auto** :
+Plato Helper s'installe et se met à jour normalement sans elle. Plato Auto ne sert qu'à toucher
+l'écran quand Plato Helper le lui demande : elle ne lit rien, n'a pas accès à Internet, et refuse
+les demandes des autres applis. Elle explique aussi comment donner l'autorisation si Android répond
+« Paramètre restreint ».
 
 À garder pour les parties entre amis : contre de vrais joueurs c'est de la triche, et Plato
 pourrait bloquer le compte.
@@ -62,13 +66,16 @@ ouvre un menu (jouer tout seul, recalculer, voir ce qui est détecté) ; on peut
   - `FourDetector`, `FourSolver`, `FourProof`, `FourLookAhead`, `FourBook` : Puissance 4
   - `BoxDetector`, `BoxSolver` : petits carrés
 - `app/` : capture d'écran (`ScreenCapture`), affichage (`Overlay`, `OverlayView`), suivi de la
-  partie (`Watcher`), un fichier par jeu (`FourGame`, `BoxGame`, `GolfGame`), toucher à la place
-  du joueur (`TouchService`), service (`HelperService`).
+  partie (`Watcher`), un fichier par jeu (`FourGame`, `BoxGame`, `GolfGame`), service
+  (`HelperService`), demandes à Plato Auto (`Hand`).
+- `hand/` : Plato Auto, qui touche l'écran (`TouchService`) à la demande de Plato Helper
+  (`OrderProvider`). Les deux se reconnaissent à leur signature.
 - `tools/four_book.py` : fabrique la table d'ouvertures `four_book.bin`.
 
 ```bash
 ./gradlew :core:test            # tests
-./gradlew :app:assembleRelease  # APK à installer, dans app/build/outputs/apk/release/
+./gradlew :app:assembleRelease  # Plato Helper, dans app/build/outputs/apk/release/
+./gradlew :hand:assembleRelease # Plato Auto, dans hand/build/outputs/apk/release/
 # rejouer des captures avec le code exact de l'appli :
 ./gradlew :core:test -Pplato.replay=golf.png -Pplato.out=/tmp/sortie
 ./gradlew :core:test -Pplato.grids=puissance4.png

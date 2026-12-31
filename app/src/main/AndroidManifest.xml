@@ -6,9 +6,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- To open Plato by itself once started. -->
+    <!-- To open Plato by itself once started, and to play through Plato Auto. -->
     <queries>
         <package android:name="com.plato.android" />
+        <package android:name="com.watamote.plato.hand" />
     </queries>
 
     <application
@@ -32,20 +33,6 @@
             android:name=".HelperService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
-
-        <!-- Plays in place of the user, when that was turned on. -->
-        <service
-            android:name=".TouchService"
-            android:exported="false"
-            android:label="@string/app_name"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/touch_service" />
-        </service>
     </application>
 
 </manifest>

@@ -108,13 +108,12 @@ class Overlay(
     /** Plays in place of the user, without touching our own button by mistake. */
     fun play(gesture: Gesture) {
         closeMenu()
-        val hand = TouchService.instance ?: return
         when (gesture) {
-            is Gesture.Touch -> gesture.places.firstOrNull(::isFree)?.let(hand::touch)
+            is Gesture.Touch -> gesture.places.firstOrNull(::isFree)?.let { Hand.touch(context, it) }
             // Only the start matters: from there on, the game follows the finger everywhere.
             is Gesture.Slide ->
-                if (isFree(gesture.from)) hand.slide(gesture.from, gesture.to)
-                else if (isFree(gesture.to)) hand.slide(gesture.to, gesture.from)
+                if (isFree(gesture.from)) Hand.slide(context, gesture.from, gesture.to)
+                else if (isFree(gesture.to)) Hand.slide(context, gesture.to, gesture.from)
         }
     }
 

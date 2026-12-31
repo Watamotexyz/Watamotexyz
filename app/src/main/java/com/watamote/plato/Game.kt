@@ -114,7 +114,8 @@ class Hands(private val host: Host) {
     private var favorite = 0
     private var used = 0
 
-    val ready get() = host.options.playsAlone && TouchService.instance != null
+    /** Turned on by the user, and possible on this phone. */
+    val ready get() = host.options.playsAlone && Hand.isReady(host.context)
     val gaveUp get() = tries > MAX_TRIES
 
     fun newMove() {

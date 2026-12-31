@@ -62,13 +62,12 @@ class FourGame(host: Host) : Game(host) {
     }
 
     private fun draw(grid: FourGrid, pieces: FourBoard, a: FourAdvice) {
-        val alone = host.options.playsAlone
-        val (title, detail) = describe(a, alone && !hands.gaveUp)
+        val (title, detail) = describe(a, hands.ready && !hands.gaveUp)
         val content = OverlayContent(
             title = title,
             subtitle = when {
-                alone && TouchService.instance == null -> "Autorise-moi à toucher l'écran dans Plato Helper"
-                alone && hands.gaveUp -> "Je n'arrive pas à toucher : joue colonne ${a.column + 1}"
+                host.options.playsAlone && !hands.ready -> "Pour que je joue seul, ouvre Plato Helper"
+                hands.ready && hands.gaveUp -> "Je n'arrive pas à toucher : joue colonne ${a.column + 1}"
                 else -> detail
             },
             textY = (grid.bottom + TEXT_GAP) * host.scale, good = a.outlook == Outlook.WIN,

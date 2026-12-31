@@ -68,14 +68,13 @@ class BoxGame(host: Host) : Game(host) {
     }
 
     private fun draw(g: BoxGrid, now: BoxBoard, a: BoxAdvice) {
-        val alone = host.options.playsAlone
-        val (title, detail) = describe(a, alone && !hands.gaveUp)
+        val (title, detail) = describe(a, hands.ready && !hands.gaveUp)
         val (from, to) = g.ends(a.line)
         val content = OverlayContent(
             title = title,
             subtitle = when {
-                alone && TouchService.instance == null -> "Autorise-moi à toucher l'écran dans Plato Helper"
-                alone && hands.gaveUp -> "Je n'arrive pas à toucher : trace-le toi-même"
+                host.options.playsAlone && !hands.ready -> "Pour que je joue seul, ouvre Plato Helper"
+                hands.ready && hands.gaveUp -> "Je n'arrive pas à toucher : trace-le toi-même"
                 else -> detail
             },
             textY = textY(g) * host.scale, good = a.outlook == BoxOutlook.WIN || a.move == BoxMove.TAKE,
