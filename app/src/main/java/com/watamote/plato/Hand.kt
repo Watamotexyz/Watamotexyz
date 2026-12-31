@@ -44,7 +44,8 @@ object Hand {
     fun open(context: Context): Intent? = context.packageManager.getLaunchIntentForPackage(APP)
 
     /** @param then on another thread, whether the order was taken */
-    fun touch(context: Context, at: PointF, then: (Boolean) -> Unit = {}) = draw(context, floatArrayOf(at.x, at.y), TOUCH_MS, then)
+    fun touch(context: Context, at: PointF, millis: Long = TOUCH_MS, then: (Boolean) -> Unit = {}) =
+        draw(context, floatArrayOf(at.x, at.y), millis, then)
 
     fun slide(context: Context, from: PointF, to: PointF) =
         draw(context, floatArrayOf(from.x, from.y, to.x, to.y), SLIDE_MS)

@@ -89,7 +89,7 @@ class BoxGame(host: Host) : Game(host) {
             title = title,
             subtitle = when {
                 trouble != null -> trouble
-                hands.ready && hands.gaveUp -> "Je n'arrive pas à toucher : trace-le toi-même"
+                hands.ready && hands.gaveUp -> "${hands.report} : trace-le toi-même"
                 else -> detail
             },
             textY = textY(g) * host.scale, good = a.outlook == BoxOutlook.WIN || a.move == BoxMove.TAKE,
@@ -136,8 +136,8 @@ class BoxGame(host: Host) : Game(host) {
         val frame = sight.frame ?: return
         val isThere = BoxDetector.findGrid(frame, g) != null
         if (presence.isGone(isThere, sight.time)) return host.reset()
-        if (!isThere) return
-        val now = BoxDetector.read(frame, g, turn).board
+        if (!isThere && !hands.canPlayBlind) return
+        val now = if (isThere) BoxDetector.read(frame, g, turn).board else before
         if (now != before && now != mirage) {
             // Our own drawing is over the board: a line that is hard to see can come and go.
             if (now != other) otherSince = sight.time
@@ -147,7 +147,7 @@ class BoxGame(host: Host) : Game(host) {
         if (!hands.ready) return
         val (from, to) = g.ends(a.line).let { screen(it.first) to screen(it.second) }
         fun along(t: Float) = PointF(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t)
-        val ways = listOf(Gesture.Touch(listOf(along(0.5f), along(0.38f), along(0.62f))), Gesture.Slide(from, to))
+        val ways = listOf(Gesture.Touch(listOf(along(0.5f), along(0.38f), along(0.62f))), Gesture.Slide(from, to), Gesture.Touch(listOf(along(0.5f)), 300))
         if (hands.play(if (a.move == BoxMove.TAKE) TAKE_MS else READ_MS, ways)) draw(before, a)
     }
 

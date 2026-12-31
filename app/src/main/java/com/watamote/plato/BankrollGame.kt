@@ -171,7 +171,7 @@ class BankrollGame(host: Host) : Game(host) {
         val trouble = hands.trouble
         val hint = when {
             trouble != null -> trouble
-            hands.ready && hands.gaveUp -> "Je n'arrive pas à toucher : à toi de jouer"
+            hands.ready && hands.gaveUp -> "${hands.report} : à toi de jouer"
             alone && isManual -> "$why, sinon je lance"
             else -> why
         }

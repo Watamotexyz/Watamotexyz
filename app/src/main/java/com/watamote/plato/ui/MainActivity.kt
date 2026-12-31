@@ -58,7 +58,7 @@ class MainActivity : AppCompatActivity() {
             prepareHand()
         }
         binding.noteAlone.setOnClickListener { prepareHand() }
-        binding.btnTest.setOnClickListener { if (!isTesting) startTest() else if (wasTaken) endTest(R.string.test_good) }
+        binding.btnTest.setOnClickListener { if (!isTesting) startTest() else if (wasTaken) endTest(if (HelperService.isRunning) R.string.test_good else R.string.test_good_start) }
         if (savedInstanceState == null) answer(intent)
     }
 

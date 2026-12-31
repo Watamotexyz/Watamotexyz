@@ -117,7 +117,7 @@ abstract class Game(protected val host: Host) {
 /** A way to play a move, in screen pixels. */
 sealed interface Gesture {
     /** One of these places, the first that can be touched. */
-    class Touch(val places: List<PointF>) : Gesture
+    class Touch(val places: List<PointF>, val millis: Long = 80L) : Gesture
     class Slide(val from: PointF, val to: PointF) : Gesture
     /** Through all these points, without lifting the finger. */
     class Path(val points: List<PointF>, val millis: Long) : Gesture
@@ -162,10 +162,21 @@ class Hands(private val host: Host) {
     /** To tell the user, or null. */
     val trouble get() = Hand.trouble(host.context, host.options)
     val gaveUp get() = tries > MAX_TRIES
+    private var movedAt = 0L
+
+    /** To say what happened when that did not work. */
+    val report get() = "J'ai touché ${minOf(tries, MAX_TRIES)} fois, Plato n'a pas réagi"
+
+    /**
+     * The board cannot be recognized under our own drawing, as with some skins. It is still my turn, so that it
+     * is the one that the advice is for.
+     */
+    val canPlayBlind get() = ready && SystemClock.uptimeMillis() - movedAt > BLIND_MS
 
     fun newMove() {
         tries = 0
         lastAt = SystemClock.uptimeMillis()
+        movedAt = lastAt
     }
 
     /** The move was played. */
@@ -176,13 +187,15 @@ class Hands(private val host: Host) {
     /**
      * Call it again and again until the move is played.
      * @param pause milliseconds to wait before the first try
-     * @return true at the moment it gives up
+     * @return true at the moment it did not work often enough to say so
      */
     fun play(pause: Long, gestures: List<Gesture>): Boolean {
-        if (gaveUp || SystemClock.uptimeMillis() - lastAt < if (tries > 0) RETRY_MS else pause) return false
+        // Never stops for good: the same board can also be the start of another game.
+        val wait = if (gaveUp) LATER_MS else if (tries > 0) RETRY_MS else pause
+        if (SystemClock.uptimeMillis() - lastAt < wait) return false
         lastAt = SystemClock.uptimeMillis()
         tries++
-        if (gaveUp) return true
+        if (tries == MAX_TRIES + 1) return true
         used = (favorite + tries - 1) % gestures.size
         Log.d(TAG, "playing: try $tries, gesture $used")
         host.ui { play(gestures[used]) }
@@ -191,8 +204,10 @@ class Hands(private val host: Host) {
 
     private companion object {
         const val TAG = "PlatoHelper"
-        const val MAX_TRIES = 4
+        const val MAX_TRIES = 6
+        const val BLIND_MS = 1500L
         /** Time to see that a gesture did something. */
         const val RETRY_MS = 1800L
+        const val LATER_MS = 5000L
     }
 }

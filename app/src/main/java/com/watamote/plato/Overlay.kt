@@ -122,7 +122,7 @@ class Overlay(
         if (bubble.isHeld) return
         closeMenu()
         when (gesture) {
-            is Gesture.Touch -> gesture.places.firstOrNull(::isFree)?.let { Hand.touch(context, it) }
+            is Gesture.Touch -> gesture.places.firstOrNull(::isFree)?.let { Hand.touch(context, it, gesture.millis) }
             // Only the start matters: from there on, the game follows the finger everywhere.
             is Gesture.Slide ->
                 if (isFree(gesture.from)) Hand.slide(context, gesture.from, gesture.to)

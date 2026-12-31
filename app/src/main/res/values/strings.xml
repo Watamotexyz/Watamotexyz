@@ -18,6 +18,7 @@
     <string name="test">Tester le toucher automatique</string>
     <string name="test_running">Je touche ce bouton tout seul…</string>
     <string name="test_good">Ça marche\u00A0: je sais toucher l\'écran</string>
+    <string name="test_good_start">Ça marche\u00A0! Touche maintenant «\u00A0Démarrer\u00A0»</string>
     <string name="test_failed">Plato Auto ne touche pas l\'écran</string>
     <string name="test_paused">Ton téléphone a mis Plato Auto en pause pour économiser la batterie, même si l\'autorisation reste affichée «\u00A0activée\u00A0». (code\u00A01)</string>
     <string name="test_refused">Plato Auto a bien reçu l\'ordre, mais le téléphone n\'a pas fait le toucher. (code\u00A02)</string>

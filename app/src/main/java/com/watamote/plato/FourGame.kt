@@ -10,6 +10,7 @@ import com.watamote.plato.core.FourGrid
 import com.watamote.plato.core.FourSolver
 import com.watamote.plato.core.Frame
 import com.watamote.plato.core.Outlook
+import com.watamote.plato.core.Pt
 
 /** "Puissance 4". */
 class FourGame(host: Host) : Game(host) {
@@ -95,7 +96,7 @@ class FourGame(host: Host) : Game(host) {
             title = title,
             subtitle = when {
                 trouble != null -> trouble
-                hands.ready && hands.gaveUp -> "Je n'arrive pas à toucher : joue colonne ${a.column + 1}"
+                hands.ready && hands.gaveUp -> "${hands.report} : joue colonne ${a.column + 1}"
                 else -> detail
             },
             textY = textY(grid) * host.scale, good = a.outlook == Outlook.WIN,
@@ -159,14 +160,16 @@ class FourGame(host: Host) : Game(host) {
         val now = found?.let { FourDetector.read(frame, it, turn) }
         if (now != null && now != shown) return played()
         if (presence.isGone(found != null, sight.time)) return host.reset()
-        if (now == null || !hands.ready) return
+        if (!hands.ready || now == null && !hands.canPlayBlind) return
+        val board = found ?: grid ?: return
         // The ring around the opponent's piece says that it has landed; do not wait for it forever.
-        val landed = now.theirs == 0L || FourDetector.lastPiece(frame, found) != null
+        val landed = now == null || now.theirs == 0L || FourDetector.lastPiece(frame, board) != null
         val top = FourSolver.ROWS - 1
-        fun touch(vararg rows: Int) = Gesture.Touch(rows.map { screen(found.center(a.column, it)) })
-        // Where the piece will land, or else at the top of the column.
-        val ways = listOf(touch(a.row, top, 0), touch(top, a.row, 0))
-        if (hands.play(if (landed) READ_MS else LANDING_MS, ways)) draw(now, a)
+        fun touch(millis: Long, vararg rows: Int) = Gesture.Touch(rows.map { screen(board.center(a.column, it)) }, millis)
+        // Where the piece will land, longer at the top of the column, or dropped from above it.
+        val above = board.center(a.column, top).let { screen(Pt(it.x, it.y - board.cellRadius * 2.5f)) }
+        val ways = listOf(touch(80, a.row, top, 0), touch(300, top, a.row, 0), Gesture.Slide(above, screen(board.center(a.column, a.row))))
+        if (hands.play(if (landed) READ_MS else LANDING_MS, ways)) draw(shown ?: return, a)
     }
 
     private fun played() {
