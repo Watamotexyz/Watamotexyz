@@ -50,9 +50,13 @@ internal object Palette {
         intArrayOf(238, 181, 196), // pink strip
         intArrayOf(243, 214, 223), // marks on the pink strip
         intArrayOf(186, 202, 140), // arrow glyph
+        intArrayOf(106, 123, 131), // start zone on ice
+        intArrayOf(157, 184, 196), // start zone on ice, light squares
     )
 
-    fun isFloor(c: Int): Boolean = floor.any { c.near(it[0], it[1], it[2], 36) }
+    /** White is never solid: snow marks, the game's aiming arrow, start zone outline. */
+    fun isFloor(c: Int): Boolean =
+        minOf(c.red, c.green, c.blue) >= 228 || floor.any { c.near(it[0], it[1], it[2], 36) }
     fun isWater(c: Int): Boolean = c.near(29, 165, 251, 60)
     fun isArrowGround(c: Int): Boolean = c.near(107, 146, 17, 30)
     fun isArrowGlyph(c: Int): Boolean = c.near(186, 202, 140, 45)
@@ -61,4 +65,5 @@ internal object Palette {
         maxOf(c.red, c.green, c.blue) < 90 &&
             maxOf(c.red, c.green, c.blue) - minOf(c.red, c.green, c.blue) < 30
     fun isFlag(c: Int): Boolean = c.red > 170 && c.green < 100 && c.blue < 100
+    fun isBallStar(c: Int): Boolean = hue(c) in 42f..66f && saturation(c) > 0.55f && brightness(c) > 0.7f
 }

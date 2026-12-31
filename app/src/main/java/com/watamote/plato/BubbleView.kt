@@ -11,7 +11,10 @@ import android.view.View
 import android.view.ViewConfiguration
 import kotlin.math.hypot
 
-/** Small draggable button: tap to recompute, long press to show what was detected. */
+/**
+ * Small draggable button: tap to recompute, long press to show what was detected. Its color tells
+ * whose turn it is.
+ */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 class BubbleView(
     context: Context,
@@ -20,7 +23,20 @@ class BubbleView(
     private val onDrag: (dx: Float, dy: Float) -> Unit
 ) : View(context) {
 
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(225, 76, 175, 80) }
+    enum class State(val color: Int) {
+        IDLE(Color.argb(225, 96, 110, 122)),
+        THINKING(Color.argb(225, 255, 152, 0)),
+        MY_TURN(Color.argb(225, 76, 175, 80))
+    }
+
+    var state = State.IDLE
+        set(value) {
+            field = value
+            fill.color = value.color
+            invalidate()
+        }
+
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = State.IDLE.color }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         style = Paint.Style.STROKE

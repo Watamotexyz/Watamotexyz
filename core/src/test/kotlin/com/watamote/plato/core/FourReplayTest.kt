@@ -1,0 +1,44 @@
+package com.watamote.plato.core
+
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+import javax.imageio.ImageIO
+
+/**
+ * Reads "4 in a row" screenshots with the exact code shipped in the app:
+ * ./gradlew :core:test -Pplato.grids=/path/a.png,/path/b.png
+ */
+class FourReplayTest {
+    @Test
+    fun replay() {
+        val inputs = System.getProperty("plato.grids").orEmpty().split(",").filter { it.isNotBlank() }
+        assumeTrue("no screenshot given", inputs.isNotEmpty())
+        val solver = FourSolver()
+        for (path in inputs) {
+            val image = ImageIO.read(File(path))
+            val full = image.getRGB(0, 0, image.width, image.height, null, 0, image.width)
+            val frame = Frame.downscale(full, image.width, image.height)
+            val turn = SceneDetector.detectTurn(frame)
+            val started = System.nanoTime()
+            val grid = FourDetector.findGrid(frame)
+            println("== ${File(path).name}: turn=$turn golf=${SceneDetector.findArena(frame) != null}")
+            println("grid=${grid?.let { "${it.left},${it.top} ${it.width}x${it.height}" }}")
+            if (grid == null) continue
+            // Off turn there is no pill: look from both sides to check the pieces all the same.
+            val views = if (turn != null) listOf(turn) else listOf(Turn(null, 223f, 92.5f), Turn(null, 137f, 92.5f))
+            for (view in views) {
+                val board = FourDetector.read(frame, grid, view)
+                val readMs = (System.nanoTime() - started) / 1_000_000
+                println("side=${if (view.x > 180) "right" else "left"} read in $readMs ms: ${if (board == null) "not my move" else ""}")
+                if (board == null) continue
+                for (r in 5 downTo 0) println((0..6).joinToString(" ") { c ->
+                    val bit = FourSolver.bit(c, r)
+                    if (board.mine and bit != 0L) "x" else if (board.theirs and bit != 0L) "o" else "."
+                })
+                val a = solver.advise(board.mine, board.theirs, 2000) ?: continue
+                println("advice: column=${a.column + 1} row=${a.row + 1} ${a.outlook} movesToWin=${a.movesToWin} blocks=${a.blocks} avoid=${a.avoid.map { it + 1 }} nodes=${a.nodes}")
+            }
+        }
+    }
+}

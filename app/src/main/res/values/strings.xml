@@ -5,9 +5,9 @@
     <string name="stop">Arrêter</string>
     <string name="permission_overlay">Autoriser l\'affichage par-dessus les autres apps</string>
     <string name="permission_notif">Autoriser les notifications</string>
-    <string name="status_idle">Appuie sur Démarrer puis ouvre ta partie de mini golf. La visée apparaît toute seule à ton tour.</string>
-    <string name="status_running">Actif. Retourne dans Plato : la visée apparaît à ton tour.\nBouton + : recalculer. Appui long : voir les murs détectés.</string>
+    <string name="status_idle">Appuie sur Démarrer puis ouvre ta partie dans Plato : mini golf ou Puissance 4. L\'aide apparaît toute seule à ton tour.</string>
+    <string name="status_running">Actif. Retourne dans Plato, l\'aide apparaît à ton tour.\n\nBouton rond : gris = pas ton tour, orange = je réfléchis, vert = à toi de jouer. Touche-le pour recalculer, garde appuyé pour voir ce qui est détecté.</string>
     <string name="channel_capture">Capture d\'écran</string>
     <string name="notif_capture_title">Analyse de Plato</string>
-    <string name="notif_capture_text">Capture d\'écran active pour calculer la trajectoire.</string>
+    <string name="notif_capture_text">Capture d\'écran active pour calculer le meilleur coup.</string>
 </resources>

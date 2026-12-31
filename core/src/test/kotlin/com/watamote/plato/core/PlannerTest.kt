@@ -64,7 +64,7 @@ class PlannerTest {
         val scene = SceneDetector.detect(course.frame, purple)!!
         assertEquals(1, scene.holes.size)
         val plan = ShotPlanner.plan(scene)!!
-        assertTrue(plan.sinks)
+        assertEquals(Ending.HOLE, plan.ending)
         assertEquals(0, plan.bounces)
     }
 
@@ -78,8 +78,109 @@ class PlannerTest {
         val scene = SceneDetector.detect(course.frame, purple)!!
         val plan = ShotPlanner.plan(scene)!!
         assertNeverInWalls(scene, plan.shot)
-        assertNeverInWalls(scene, plan.route)
-        assertTrue("must bounce or route around", plan.bounces > 0 || plan.route.size > 2 || plan.sinks)
+        assertNeverInWalls(scene, plan.next)
+    }
+
+    /** A course described directly, without going through the detector. */
+    private fun scene(
+        ball: Pt, hole: Pt, portals: List<Pt> = emptyList(), pushes: List<Pt> = emptyList(),
+        carpet: (x: Int, y: Int) -> Int = { _, _ -> 0 }, wall: (x: Int, y: Int) -> Boolean = { _, _ -> false }
+    ): Scene {
+        val w = 360
+        val h = 780
+        val walls = BooleanArray(w * h) {
+            val x = it % w
+            val y = it / w
+            x < 12 || x >= 348 || y < 212 || y >= 688 || wall(x, y)
+        }
+        val arena = Blob(IntArray(0), 0, 200, 359, 699, Pt(180f, 450f))
+        return Scene(
+            w, h, arena, walls, BooleanArray(w * h), BooleanArray(w * h),
+            ByteArray(w * h) { carpet(it % w, it / w).toByte() }, pushes, portals, listOf(hole),
+            ball, 6f, purple, Ground.GRASS
+        )
+    }
+
+    private fun firstLeg(plan: Plan) = plan.shot[0] to plan.shot[1]
+
+    @Test
+    fun aimsUpstreamOfAnArrowCarpet() {
+        val still = scene(Pt(180f, 620f), Pt(180f, 280f))
+        val pushedRight = scene(
+            Pt(180f, 620f), Pt(180f, 280f), pushes = listOf(Pt(1f, 0f)), carpet = { _, y -> if (y in 380..520) 1 else 0 }
+        )
+        val (a, b) = firstLeg(ShotPlanner.plan(still)!!)
+        assertEquals(a.x, b.x, 4f)
+        val power = PowerModel().apply { repeat(3) { learnBelt(50f) } }
+        val plan = ShotPlanner.plan(pushedRight, power)!!
+        assertEquals(Ending.HOLE, plan.ending)
+        val (c, d) = firstLeg(plan)
+        val sideways = (d.x - c.x) / (c.y - d.y)
+        assertTrue("must aim to the left of the hole: ${plan.shot}", sideways < -0.03f)
+        assertTrue(plan.uncertainFrom >= 0)
+    }
+
+    @Test
+    fun letsACarpetCarryTheBall() {
+        // The hole hides behind a wall; only the carpet leads there without a rebound.
+        val s = scene(
+            Pt(60f, 620f), Pt(300f, 260f), pushes = listOf(Pt(0f, -1f)),
+            carpet = { x, y -> if (x in 280..320 && y in 300..640) 1 else 0 }, wall = { x, y -> y in 440..452 && x < 270 }
+        )
+        val plan = ShotPlanner.plan(s)!!
+        assertNeverInWalls(s, plan.shot)
+        assertTrue("ends far below the wall: ${plan.shot.last()}", plan.shot.last().y < 440f)
+    }
+
+    @Test
+    fun takesThePortalWhenNothingElseLeadsToTheHole() {
+        val s = scene(
+            Pt(90f, 600f), Pt(270f, 300f), portals = listOf(Pt(90f, 260f), Pt(270f, 600f)), wall = { x, _ -> x in 174..186 }
+        )
+        val plan = ShotPlanner.plan(s)!!
+        assertEquals(Ending.PORTAL, plan.ending)
+        assertEquals(Pt(90f, 260f), plan.shot.last())
+        assertEquals(Pt(270f, 600f), plan.exit)
+        assertEquals(Pt(270f, 300f), plan.next.last())
+    }
+
+    @Test
+    fun aTapIsNotEnoughButFullForceIsTooMuch() {
+        val power = PowerModel()
+        val near = ShotPlanner.plan(scene(Pt(180f, 400f), Pt(180f, 300f)), power)!!
+        val far = ShotPlanner.plan(scene(Pt(180f, 660f), Pt(180f, 240f)), power)!!
+        assertTrue(near.reach in 105f..200f)
+        assertTrue(far.reach in 430f..717f)
+    }
+
+    @Test
+    fun forceIsLearnedFromRealShots() {
+        val power = PowerModel()
+        val before = power.percentFor(Ground.ICE, 300f)
+        val s = scene(Pt(180f, 660f), Pt(60f, 240f))
+        // This ground is slower than the first guess: 40 % only rolls 200 pixels.
+        repeat(4) {
+            val rolled = ShotPlanner.rolled(s, -Math.PI.toFloat() / 2, Pt(180f, 460f), power.range(Ground.ICE))!!
+            assertEquals(200f, rolled, 4f)
+            assertTrue(power.learn(Ground.ICE, 40f, rolled))
+        }
+        val after = PowerModel.load(power.save()).percentFor(Ground.ICE, 300f)
+        assertTrue("$before then $after", after > before * 1.15f)
+        assertEquals(200f, PowerModel.load(power.save()).reach(Ground.ICE, 40f), 12f)
+        assertFalse("nonsense is ignored", power.learn(Ground.ICE, 90f, 25f))
+        assertEquals(PowerModel().belt, PowerModel.load("").belt, 0.01f)
+    }
+
+    @Test
+    fun carpetSpeedIsLearnedFromRealShots() {
+        val s = scene(
+            Pt(180f, 620f), Pt(60f, 240f), pushes = listOf(Pt(1f, 0f)), carpet = { _, y -> if (y in 380..520) 1 else 0 }
+        )
+        val up = -Math.PI.toFloat() / 2
+        assertEquals(null, ShotPlanner.rolled(s, up, Pt(230f, 300f), 700f))
+        val slow = ShotPlanner.belt(s, up, 400f, Pt(195f, 220f))!!
+        val fast = ShotPlanner.belt(s, up, 400f, Pt(240f, 220f))!!
+        assertTrue("$slow $fast", slow < fast)
     }
 
     @Test

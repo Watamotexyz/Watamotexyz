@@ -47,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshButtons()
+        updateStatus(HelperService.isRunning)
     }
 
     private fun refreshButtons() {

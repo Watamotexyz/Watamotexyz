@@ -21,5 +21,9 @@ tasks.test {
     // -Pplato.replay=shot.png[@RRGGBB],... replays real screenshots through the analyzer.
     systemProperty("plato.replay", providers.gradleProperty("plato.replay").getOrElse(""))
     systemProperty("plato.out", providers.gradleProperty("plato.out").getOrElse(""))
+    systemProperty("plato.grids", providers.gradleProperty("plato.grids").getOrElse(""))
+    // -Pplato.four=positions.txt compares the "4 in a row" solver with exact scores.
+    systemProperty("plato.four", providers.gradleProperty("plato.four").getOrElse(""))
+    systemProperty("plato.nodes", providers.gradleProperty("plato.nodes").getOrElse(""))
     testLogging { showStandardStreams = true }
 }

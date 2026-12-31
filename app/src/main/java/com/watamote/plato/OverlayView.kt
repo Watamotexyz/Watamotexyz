@@ -11,22 +11,51 @@ import android.graphics.PointF
 import android.graphics.RectF
 import android.util.TypedValue
 import android.view.View
+import com.watamote.plato.core.AimReader
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
 
-/** What the full-screen layer draws, in screen pixels. */
-data class OverlayContent(
-    val status: String? = null,
-    val statusY: Float = 0f,
+/** What the full-screen layer draws. All coordinates are screen pixels. */
+class OverlayContent(
+    val title: String? = null,
+    val subtitle: String? = null,
+    /** Middle of the text panel. */
+    val textY: Float = 0f,
+    /** Turns the title green. */
+    val good: Boolean = false,
+    /** Dims the screen while the user is asked to point at something. */
     val prompt: String? = null,
-    val ball: PointF? = null,
-    val ballRadius: Float = 0f,
-    val holes: List<PointF> = emptyList(),
-    val shot: List<PointF> = emptyList(),
-    val sinks: Boolean = false,
-    val route: List<PointF> = emptyList(),
-    val uncertainFrom: Int = -1,
+    val golf: GolfDrawing? = null,
+    val four: FourDrawing? = null,
     val debug: Bitmap? = null,
     val debugScale: Float = 1f
+)
+
+class GolfDrawing(
+    val ball: PointF,
+    val ballRadius: Float,
+    /** Where the tip of the game's white arrow must be: right direction and right strength. */
+    val target: PointF,
+    val aligned: Boolean,
+    val shot: List<PointF>,
+    /** The ball stops at the end of [shot] instead of reaching a hole or a portal. */
+    val stops: Boolean,
+    /** Shot expected after this one. */
+    val next: List<PointF>
+)
+
+class FourDrawing(
+    val landing: PointF,
+    val cellRadius: Float,
+    val gridTop: Float,
+    /** Middle of the columns that let the opponent win. */
+    val avoid: List<Float>,
+    /** Pieces as they were recognized, to check them. */
+    val mine: List<PointF> = emptyList(),
+    val theirs: List<PointF> = emptyList()
 )
 
 class OverlayView(context: Context) : View(context) {
@@ -47,19 +76,34 @@ class OverlayView(context: Context) : View(context) {
         strokeJoin = Paint.Join.ROUND
     }
 
-    private val shadow = stroke(Color.argb(190, 0, 0, 0), 15f)
-    private val aim = stroke(Color.YELLOW, 8f)
-    private val uncertain = stroke(Color.rgb(255, 140, 0), 8f)
-    private val later = stroke(Color.WHITE, 5f).apply { pathEffect = DashPathEffect(floatArrayOf(18f, 16f), 0f) }
-    private val ballRing = stroke(Color.rgb(50, 255, 80), 5f)
-    private val holeRing = stroke(Color.rgb(0, 229, 255), 6f)
-    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 140, 0) }
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
+    private fun fill(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+
+    private fun sp(size: Float) =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size, resources.displayMetrics)
+
+    private fun text(size: Float) = fill(Color.WHITE).apply {
         textAlign = Paint.Align.CENTER
-        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16f, resources.displayMetrics)
-        setShadowLayer(6f, 2f, 2f, Color.BLACK)
+        textSize = sp(size)
     }
+
+    private val dark = Color.rgb(30, 30, 30)
+    private val green = Color.rgb(50, 255, 80)
+    private val pathShadow = stroke(dark, 11f)
+    private val path = stroke(AimReader.GUIDE_COLOR, 7f)
+    private val guide = stroke(AimReader.GUIDE_COLOR, 3.5f)
+    private val dashes = DashPathEffect(floatArrayOf(18f, 18f), 0f)
+    private val nextShadow = stroke(dark, 7f).apply { pathEffect = dashes; strokeCap = Paint.Cap.BUTT }
+    private val next = stroke(AimReader.GUIDE_COLOR, 4f).apply { pathEffect = dashes; strokeCap = Paint.Cap.BUTT }
+    private val rebound = fill(Color.rgb(255, 140, 0))
+    private val ballRing = stroke(green, 5f)
+    private val targetShadow = stroke(dark, 11f)
+    private val target = stroke(Color.rgb(255, 0, 160), 6f)
+    private val targetGood = stroke(Color.rgb(0, 210, 70), 6f)
+    private val cross = stroke(Color.rgb(255, 70, 70), 9f)
+    private val pick = fill(green)
+    private val panel = fill(Color.argb(195, 0, 0, 0))
+    private val title = text(20f).apply { isFakeBoldText = true }
+    private val subtitle = text(13f).apply { color = Color.rgb(225, 225, 225) }
 
     override fun onDraw(canvas: Canvas) {
         // The window may start below the status bar: everything is given in screen coordinates.
@@ -70,35 +114,84 @@ class OverlayView(context: Context) : View(context) {
 
         c.prompt?.let {
             canvas.drawColor(Color.argb(110, 0, 0, 0))
-            canvas.drawText(it, centerX, location[1] + height * 0.2f, text)
+            drawText(canvas, centerX, location[1] + height * 0.2f, it, null, false)
             return
         }
         c.debug?.let {
             canvas.drawBitmap(it, null, RectF(0f, 0f, it.width * c.debugScale, it.height * c.debugScale), null)
         }
-        if (c.route.size > 1) canvas.drawPath(pathOf(c.route), later)
-        drawShot(canvas, c)
-        c.ball?.let { canvas.drawCircle(it.x, it.y, c.ballRadius + 10f, ballRing) }
-        c.holes.forEach { canvas.drawCircle(it.x, it.y, 24f, holeRing) }
-        c.status?.let { canvas.drawText(it, centerX, c.statusY, text) }
+        c.golf?.let { drawGolf(canvas, it) }
+        c.four?.let { drawFour(canvas, it) }
+        c.title?.let { drawText(canvas, centerX, c.textY, it, c.subtitle, c.good) }
     }
 
-    private fun drawShot(canvas: Canvas, c: OverlayContent) {
-        if (c.shot.size < 2) return
-        val points = c.shot.toMutableList()
-        // Start the line outside the ball so that the ball stays visible to the next look.
-        val (a, b) = points
-        val length = hypot(b.x - a.x, b.y - a.y)
-        val trim = (c.ballRadius + 14f).coerceAtMost(length)
-        if (length > 0f) points[0] = PointF(a.x + (b.x - a.x) * trim / length, a.y + (b.y - a.y) * trim / length)
-
-        canvas.drawPath(pathOf(points), shadow)
-        for (i in 0 until points.size - 1) {
-            val paint = if (c.uncertainFrom in 0..i) uncertain else aim
-            canvas.drawLine(points[i].x, points[i].y, points[i + 1].x, points[i + 1].y, paint)
+    private fun drawGolf(canvas: Canvas, g: GolfDrawing) {
+        if (g.next.size > 1) {
+            val line = pathOf(g.next)
+            canvas.drawPath(line, nextShadow)
+            canvas.drawPath(line, next)
         }
-        for (i in 1 until points.size - 1) canvas.drawCircle(points[i].x, points[i].y, 9f, dot)
-        if (!c.sinks) canvas.drawCircle(points.last().x, points.last().y, 18f, aim)
+
+        // Only a thin line where the white arrow will be: the arrow must stay visible, for the
+        // player and for AimReader.
+        val (from, to) = g.shot
+        val angle = atan2(to.y - from.y, to.x - from.x)
+        val leg = hypot(to.x - from.x, to.y - from.y)
+        val arrow = hypot(g.target.x - from.x, g.target.y - from.y)
+        val start = PointF(from.x + (g.ballRadius + 12f) * cos(angle), from.y + (g.ballRadius + 12f) * sin(angle))
+        val split = if (leg > arrow) g.target else to
+        canvas.drawLine(start.x, start.y, split.x, split.y, guide)
+        val rest = if (leg > arrow) listOf(split) + g.shot.drop(1) else g.shot.drop(1)
+        if (rest.size > 1) {
+            val line = pathOf(rest)
+            canvas.drawPath(line, pathShadow)
+            canvas.drawPath(line, path)
+        }
+        if (g.stops) canvas.drawCircle(g.shot.last().x, g.shot.last().y, 18f, path)
+
+        canvas.drawCircle(from.x, from.y, g.ballRadius + 10f, ballRing)
+        // Open on the side the arrow comes from.
+        val opening = angle * 180 / PI.toFloat() + 180f
+        val box = RectF(g.target.x - 20f, g.target.y - 20f, g.target.x + 20f, g.target.y + 20f)
+        canvas.drawArc(box, opening + 45f, 270f, false, targetShadow)
+        canvas.drawArc(box, opening + 45f, 270f, false, if (g.aligned) targetGood else target)
+    }
+
+    private fun drawFour(canvas: Canvas, f: FourDrawing) {
+        val r = f.cellRadius
+        for (x in f.avoid) {
+            val y = f.gridTop - r * 0.7f
+            val s = r * 0.32f
+            canvas.drawLine(x - s, y - s, x + s, y + s, cross)
+            canvas.drawLine(x - s, y + s, x + s, y - s, cross)
+        }
+        // A big arrow over the column, and a ring where the piece will land.
+        val tip = f.gridTop - r * 0.25f
+        canvas.drawPath(Path().apply {
+            moveTo(f.landing.x, tip)
+            lineTo(f.landing.x - r * 0.85f, tip - r)
+            lineTo(f.landing.x - r * 0.35f, tip - r)
+            lineTo(f.landing.x - r * 0.35f, tip - r * 2.1f)
+            lineTo(f.landing.x + r * 0.35f, tip - r * 2.1f)
+            lineTo(f.landing.x + r * 0.35f, tip - r)
+            lineTo(f.landing.x + r * 0.85f, tip - r)
+            close()
+        }, pick)
+        // The middle of the cell stays untouched: this is where pieces are recognized.
+        ballRing.strokeWidth = r * 0.22f
+        canvas.drawCircle(f.landing.x, f.landing.y, r * 0.95f, ballRing)
+        ballRing.strokeWidth = 5f
+        for (p in f.mine) canvas.drawCircle(p.x, p.y, r * 0.9f, targetGood)
+        for (p in f.theirs) canvas.drawCircle(p.x, p.y, r * 0.9f, cross)
+    }
+
+    private fun drawText(canvas: Canvas, x: Float, y: Float, line: String, detail: String?, good: Boolean) {
+        title.color = if (good) Color.rgb(90, 255, 120) else Color.WHITE
+        val half = maxOf(title.measureText(line), detail?.let { subtitle.measureText(it) } ?: 0f) / 2 + sp(14f)
+        val height = if (detail == null) sp(18f) else sp(28f)
+        canvas.drawRoundRect(x - half, y - height, x + half, y + height, sp(12f), sp(12f), panel)
+        canvas.drawText(line, x, if (detail == null) y + sp(7f) else y - sp(3f), title)
+        if (detail != null) canvas.drawText(detail, x, y + sp(16f), subtitle)
     }
 
     private fun pathOf(points: List<PointF>) = Path().apply {

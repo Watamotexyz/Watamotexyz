@@ -15,6 +15,7 @@ import android.view.WindowManager
 @SuppressLint("ClickableViewAccessibility")
 class Overlay(
     private val context: Context,
+    screenWidth: Int,
     screenHeight: Int,
     onTap: () -> Unit,
     onLongPress: () -> Unit,
@@ -29,8 +30,9 @@ class Overlay(
         }
     }
     private val bubbleParams = params(dp(52), BASE_FLAGS).apply {
-        x = dp(8)
-        y = (screenHeight * 0.17f).toInt()
+        // Free on every game: right side, between the board and the chat.
+        x = screenWidth - dp(60)
+        y = (screenHeight * 0.862f).toInt()
     }
     private val bubble: BubbleView = BubbleView(context, onTap, onLongPress) { dx, dy ->
         bubbleParams.x += dx.toInt()
@@ -59,6 +61,10 @@ class Overlay(
 
     fun setBubbleVisible(visible: Boolean) {
         bubble.visibility = if (visible) View.VISIBLE else View.INVISIBLE
+    }
+
+    fun setBubbleState(state: BubbleView.State) {
+        bubble.state = state
     }
 
     fun remove() {
