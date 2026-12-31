@@ -25,5 +25,7 @@ tasks.test {
     systemProperty("plato.grids", providers.gradleProperty("plato.grids").getOrElse(""))
     // -Pplato.skins=3000 checks more made-up boards than the usual 300.
     systemProperty("plato.skins", providers.gradleProperty("plato.skins").getOrElse(""))
+    // -Pplato.show=yes prints what is misread in them.
+    providers.gradleProperty("plato.show").orNull?.let { systemProperty("plato.show", it) }
     testLogging { showStandardStreams = true }
 }

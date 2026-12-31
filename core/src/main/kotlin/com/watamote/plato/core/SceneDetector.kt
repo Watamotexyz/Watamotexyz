@@ -13,8 +13,8 @@ import kotlin.math.sqrt
  */
 data class Turn(val ballColor: Int?, val x: Float, val y: Float)
 
-/** What the ball rolls on; each has its own friction. */
-enum class Ground { ICE, GRASS, OTHER }
+/** What the ball rolls on: each slows it down in its own way. What was learned is saved with these names. */
+enum class Ground { ICE, GRASS, PINK, SAND, OTHER }
 
 class Scene(
     val width: Int,
@@ -35,14 +35,22 @@ class Scene(
     val ballRadius: Float,
     /** Color of the detected ball's badge or tap, for later "is it still there" checks. */
     val ballColor: Int?,
-    val ground: Ground
-)
+    /** The [Ground] at each pixel, by its number; under anything else, the closest one. */
+    val grounds: ByteArray
+) {
+    fun groundAt(p: Pt) = Ground.values()[
+        grounds[p.y.toInt().coerceIn(0, height - 1) * width + p.x.toInt().coerceIn(0, width - 1)].toInt()
+    ]
+}
 
 object SceneDetector {
 
-    fun detectTurn(f: Frame): Turn? {
+    /** The part of a screen where [detectTurn] looks: it can do with that alone. */
+    fun header(width: Int, height: Int) = Area(0, 0, width, (height * 0.35f).toInt())
+
+    /** @param headerHeight the height of [header] */
+    fun detectTurn(f: Frame, headerHeight: Int = header(f.width, f.height).height): Turn? {
         val w = f.width
-        val headerHeight = (f.height * 0.35f).toInt()
         val mask = BooleanArray(w * headerHeight) { Palette.isTurnPill(f.pixels[it]) }
         // Closing fills the white text; opening detaches the avatar ring that touches the pill.
         val solid = Grid.open(Grid.close(mask, w, headerHeight, 3), w, headerHeight, 4)
@@ -67,7 +75,40 @@ object SceneDetector {
     }
 
     /** The "À vous de jouer !" bubble hides part of the course for a moment. */
-    fun isAnnouncing(f: Frame, arena: Blob): Boolean {
+    fun isAnnouncing(f: Frame, arena: Blob) = findBubble(f, arena) != null
+
+    /**
+     * The course as it is under the "À vous de jouer !" bubble, which comes with a glow around the ball.
+     * @param before the same screen a moment earlier
+     * @return null when that was another course
+     */
+    fun withoutBubble(f: Frame, before: Frame, arena: Blob, ball: Pt): Frame? {
+        val bubble = findBubble(f, arena) ?: return f
+        val x = ball.x.toInt()
+        val y = ball.y.toInt()
+        // The letters are wider than the bubble while it grows.
+        val hidden = Area(
+            (minOf(bubble.left, x - 24) - 24).coerceAtLeast(0), (minOf(bubble.top, y) - 12).coerceAtLeast(0),
+            (maxOf(bubble.right, x + 24) + 24).coerceAtMost(f.width), (maxOf(bubble.bottom, y) + 24).coerceAtMost(f.height)
+        )
+        var same = 0
+        var seen = 0
+        for (row in arena.minY..arena.maxY step 7) for (column in arena.minX..arena.maxX step 7) {
+            if (column in hidden.left until hidden.right && row in hidden.top until hidden.bottom) continue
+            seen++
+            if (f.at(column, row).near(before.at(column, row), 40)) same++
+        }
+        if (same < seen * 0.95f) return null
+
+        val pixels = f.pixels.copyOf()
+        for (row in hidden.top until hidden.bottom) {
+            val start = row * f.width
+            before.pixels.copyInto(pixels, start + hidden.left, start + hidden.left, start + hidden.right)
+        }
+        return Frame(f.width, f.height, pixels)
+    }
+
+    private fun findBubble(f: Frame, arena: Blob): Area? {
         val w = f.width
         val top = (arena.minY - 50).coerceAtLeast(0)
         val h = arena.maxY - top
@@ -76,7 +117,8 @@ object SceneDetector {
             minOf(c.red, c.green, c.blue) >= 248
         }
         return Grid.blobs(Grid.close(white, w, h, 3), w, h, 1200)
-            .any { it.width >= 60 && it.height in 22..60 && it.fill >= 0.6f }
+            .firstOrNull { it.width >= 60 && it.height in 22..60 && it.fill >= 0.6f }
+            ?.let { Area(it.minX, top + it.minY, it.maxX + 1, top + it.maxY + 1) }
     }
 
     /**
@@ -90,7 +132,6 @@ object SceneDetector {
         val n = w * h
         val arena = findArena(f) ?: return null
         val inside = inside(arena, w, h)
-        val walls = findWalls(f, arena, inside)
         val holes = if (holeHint != null) listOf(snapHole(f, holeHint)) else findHoles(f, inside)
 
         var color = ballColor
@@ -108,14 +149,22 @@ object SceneDetector {
             }
         }
 
-        val water = BooleanArray(n)
-        Grid.blobs(Grid.close(BooleanArray(n) { inside[it] && Palette.isWater(f.pixels[it]) }, w, h, 2), w, h, 80)
-            .forEach { blob -> blob.pixels.forEach { water[it] = true } }
+        return describe(ball?.let { withoutHalo(f, it) } ?: f, arena, inside, holes, ball, radius, color)
+    }
 
+    private fun describe(
+        f: Frame, arena: Blob, inside: BooleanArray, holes: List<Pt>, ball: Pt?, radius: Float, color: Int?
+    ): Scene {
+        val w = f.width
+        val h = f.height
+        val n = w * h
+        val walls = findWalls(f, arena, inside)
         val carpets = ByteArray(n)
         val pushes = findCarpets(f, inside, carpets)
 
         val common = commonColors(f, inside)
+        val surfaces = surfaces(f, inside, walls, common)
+        val water = BooleanArray(n) { surfaces[it] == WATER }
         val raw = BooleanArray(n) {
             inside[it] && !walls[it] && !water[it] &&
                 !Palette.isFloor(f.pixels[it]) && !common[coarse(f.pixels[it])]
@@ -138,10 +187,103 @@ object SceneDetector {
             else blob.pixels.forEach { obstacles[it] = true }
         }
 
-        return Scene(
-            w, h, arena, walls, obstacles, water, carpets, pushes, portals, holes,
-            ball, radius, color, groundAt(f, ball)
-        )
+        val grounds = ByteArray(n) { if (surfaces[it] in 0 until WATER) surfaces[it] else Ground.OTHER.ordinal.toByte() }
+        return Scene(w, h, arena, walls, obstacles, water, carpets, pushes, portals, holes, ball, radius, color, grounds)
+    }
+
+    /**
+     * What is at each pixel of the course: a [Ground] by its number, or [WATER]. What cannot be told from
+     * its color is like what is next to it: marks on the ice, foam on the river, trees...
+     */
+    private fun surfaces(f: Frame, inside: BooleanArray, walls: BooleanArray, common: BooleanArray): ByteArray {
+        val w = f.width
+        val h = f.height
+        val found = ByteArray(w * h) {
+            val c = f.pixels[it]
+            if (!inside[it] || walls[it]) NOTHING
+            else if (Palette.isWater(c)) WATER
+            else Palette.groundOf(c)?.ordinal?.toByte() ?: when {
+                Palette.isWhite(c) || !common[coarse(c)] -> UNCLEAR
+                Palette.isSand(c) -> Ground.SAND.ordinal.toByte()
+                else -> Ground.OTHER.ordinal.toByte()
+            }
+        }
+        val queue = IntArray(w * h)
+        var tail = 0
+        for (kind in 0..WATER) {
+            val own = BooleanArray(w * h) { found[it] == kind.toByte() }
+            if (own.none { it }) continue
+            for (i in own.indices) if (own[i]) found[i] = UNCLEAR
+            // Thin lines are where two other colors meet, and small spots only decoration.
+            for (blob in Grid.blobs(Grid.open(own, w, h, 1), w, h, SPOT)) for (i in blob.pixels) {
+                found[i] = kind.toByte()
+                queue[tail++] = i
+            }
+        }
+        // From there, everything around in all directions at the same pace.
+        var head = 0
+        while (head < tail) {
+            val i = queue[head++]
+            fun visit(j: Int) {
+                if (found[j] != UNCLEAR) return
+                found[j] = found[i]
+                queue[tail++] = j
+            }
+            if (i % w > 0) visit(i - 1)
+            if (i % w < w - 1) visit(i + 1)
+            if (i >= w) visit(i - w)
+            if (i < w * (h - 1)) visit(i + w)
+        }
+        // Foam can go from one bank to the other: it is no bridge.
+        if (WATER in found) for (foam in Grid.blobs(BooleanArray(w * h) { inside[it] && Palette.isWhite(f.pixels[it]) }, w, h)) {
+            if (foam.pixels.count { found[it] == WATER } > 0.3f * foam.area) for (i in foam.pixels) if (!walls[i]) found[i] = WATER
+        }
+        return found
+    }
+
+    /**
+     * While it is my turn, the game draws a white circle and a yellow glow around the ball. That hides
+     * a part of the course, or looks like an obstacle that is not there.
+     * @return the frame itself when there is nothing around the ball
+     */
+    internal fun withoutHalo(f: Frame, ball: Pt): Frame {
+        var seen = 0
+        var lit = 0
+        for (i in 0 until 72) {
+            val a = i * 2 * PI.toFloat() / 72
+            val x = (ball.x + HALO_CIRCLE * cos(a)).toInt()
+            val y = (ball.y + HALO_CIRCLE * sin(a)).toInt()
+            if (x !in 0 until f.width || y !in 0 until f.height) continue
+            val c = f.pixels[y * f.width + x]
+            seen++
+            if (c.red >= 232 && c.green >= 220 && c.blue >= 120) lit++
+        }
+        if (lit < seen * 0.7f) return f
+
+        val out = Frame(f.width, f.height, f.pixels.copyOf())
+        val left = (ball.x - HALO.size / 2f).toInt().coerceAtLeast(0)
+        val right = (ball.x + HALO.size / 2f).toInt().coerceAtMost(f.width - 1)
+        val top = (ball.y - HALO.size / 2f).toInt().coerceAtLeast(0)
+        val bottom = (ball.y + HALO.size / 2f).toInt().coerceAtMost(f.height - 1)
+        /** The color under the glow at a distance from the ball. */
+        fun under(c: Int, r: Float): Int {
+            val at = (2 * r).toInt().coerceIn(0, HALO.size - 2)
+            val glow = HALO[at] + (HALO[at + 1] - HALO[at]) * (2 * r - at).coerceIn(0f, 1f)
+            fun part(value: Int, yellow: Int) = ((value - glow * yellow) / (1 - glow)).toInt().coerceIn(0, 255)
+            return argb(part(c.red, 255), part(c.green, 241), part(c.blue, 78))
+        }
+        for (y in top..bottom) for (x in left..right) {
+            val dx = x + 0.5f - ball.x
+            val dy = y + 0.5f - ball.y
+            val r = hypot(dx, dy)
+            if (r < 9f || r >= HALO.size / 2f) continue
+            out.pixels[y * f.width + x] = if (r < HALO_INSIDE || r > HALO_OUTSIDE) under(f.pixels[y * f.width + x], r) else {
+                // Nothing can be seen through the circle: it looks like what is on the closest side of it.
+                val side = if (r < HALO_CIRCLE) HALO_INSIDE - 0.7f else HALO_OUTSIDE + 0.7f
+                under(f.at((ball.x + dx / r * side).toInt(), (ball.y + dy / r * side).toInt()), side)
+            }
+        }
+        return out
     }
 
     /** Only the ball, much cheaper than [detect]; to know when it stops rolling. */
@@ -319,22 +461,6 @@ object SceneDetector {
 
     private fun coarse(c: Int) = (c.red shr 4 shl 8) or (c.green shr 4 shl 4) or (c.blue shr 4)
 
-    private fun groundAt(f: Frame, ball: Pt?): Ground {
-        if (ball == null) return Ground.OTHER
-        var ice = 0
-        var grass = 0
-        for (i in 0 until 32) {
-            val a = i / 32f * 2f * PI.toFloat()
-            val x = (ball.x + 14 * cos(a)).toInt().coerceIn(0, f.width - 1)
-            val y = (ball.y + 14 * sin(a)).toInt().coerceIn(0, f.height - 1)
-            val c = f.pixels[y * f.width + x]
-            if (c.near(196, 227, 245, 60) || c.near(255, 255, 255, 40)) ice++
-            if (c.near(133, 184, 21, 60)) grass++
-        }
-        // Half of the ring may be a wall or something else next to the ball.
-        return if (ice >= 9 && ice >= grass) Ground.ICE else if (grass >= 9) Ground.GRASS else Ground.OTHER
-    }
-
     private fun snapHole(f: Frame, tap: Pt): Pt {
         var sx = 0f
         var sy = 0f
@@ -406,4 +532,23 @@ object SceneDetector {
 
     const val DEFAULT_BALL_RADIUS = 6f
     private const val FRAME = 10 // brick frame thickness
+
+    /** After the numbers of all kinds of [Ground]. */
+    private val WATER = Ground.values().size.toByte()
+    private const val UNCLEAR: Byte = -1
+    private const val NOTHING: Byte = -2
+    /** Pixels. */
+    private const val SPOT = 80
+
+    /** Radius of the white circle around the ball, and where it begins and ends. */
+    private const val HALO_CIRCLE = 16.7f
+    private const val HALO_INSIDE = 14.6f
+    private const val HALO_OUTSIDE = 19.4f
+    /** How opaque the yellow glow is every half pixel, from the center of the ball on; the circle left out. */
+    private val HALO = FloatArray(52).also {
+        val inside = floatArrayOf(0.05f, 0.08f, 0.11f, 0.14f, 0.17f, 0.21f, 0.25f, 0.29f, 0.32f, 0.37f)
+        val outside = floatArrayOf(0.35f, 0.33f, 0.29f, 0.25f, 0.2f, 0.15f, 0.115f, 0.085f, 0.055f, 0.035f, 0.02f, 0.01f)
+        inside.copyInto(it, 20) // from 10 pixels on
+        outside.copyInto(it, 38) // from 19 pixels on
+    }
 }

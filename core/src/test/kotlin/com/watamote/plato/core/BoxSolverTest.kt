@@ -61,6 +61,22 @@ class BoxSolverTest {
     }
 
     @Test
+    fun givesNothingAtTheStart() {
+        val layout = BoxLayout(5, 5)
+        for (game in 1..12) {
+            val random = Random(game)
+            val drawn = BooleanArray(layout.lines)
+            repeat(10) {
+                val safe = Position(layout, drawn).run { free.indices.filter { free[it] && isSafe(it) } }
+                drawn[safe.random(random)] = true
+            }
+            // Hardly any time, to compare the lines badly.
+            val advice = BoxSolver(layout).advise(drawn, 0, Budget.ofMillis(5), compareMs = 1, isAlone = true)!!
+            assertEquals("game $game", BoxMove.SAFE, advice.move)
+        }
+    }
+
+    @Test
     fun beatsCarefulPeople() {
         // With so little time, like on a phone that is much slower.
         for ((size, games) in listOf(4 to 12, 5 to 6)) for (game in 1..games) {
@@ -71,7 +87,7 @@ class BoxSolverTest {
             var mine = game % 2 == 0
             var lead = 0
             while (drawn.any { !it }) {
-                val line = if (mine) solver.advise(drawn, lead, 60)!!.line else careful(layout, drawn, random)
+                val line = if (mine) solver.advise(drawn, lead, Budget.ofMillis(60), compareMs = 20)!!.line else careful(layout, drawn, random)
                 assertFalse("drawn twice", drawn[line])
                 val closed = Position(layout, drawn).draw(line)
                 drawn[line] = true

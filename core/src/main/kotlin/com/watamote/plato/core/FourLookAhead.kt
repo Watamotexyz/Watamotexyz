@@ -14,8 +14,7 @@ internal class FourLookAhead(tableBits: Int) {
     private val orderedScores = IntArray((CELLS + 1) * COLUMNS)
     private var nodes = 0L
 
-    /** As in [System.nanoTime]; [FourProof.OutOfTime] is thrown after that. */
-    var deadline = Long.MAX_VALUE
+    var budget: Budget? = null
 
     /**
      * Score for the player to move, whose pieces are [me]: [WIN] minus the number of pieces on the
@@ -26,7 +25,7 @@ internal class FourLookAhead(tableBits: Int) {
         negamax(me, all, java.lang.Long.bitCount(all), depth, alpha, beta)
 
     private fun negamax(me: Long, all: Long, stones: Int, depth: Int, alphaIn: Int, betaIn: Int): Int {
-        if (++nodes and 1023L == 0L && System.nanoTime() > deadline) throw FourProof.OutOfTime()
+        if (++nodes and 1023L == 0L) budget?.check()
 
         val possible = FourSolver.possible(all)
         if (possible == 0L) return 0

@@ -9,5 +9,5 @@
     <string name="ready">C\'est prêt\u00A0: Plato Helper peut jouer à ta place.</string>
     <string name="open_helper">Ouvrir Plato Helper</string>
     <string name="touch_service_summary">Joue à ta place dans Plato</string>
-    <string name="touch_service_description">Permet à Plato Helper de toucher l\'écran à ta place au Puissance 4 et aux petits carrés, seulement quand «\u00A0Jouer tout seul\u00A0» est activé et que c\'est ton tour. L\'appli ne lit pas le contenu des autres applis avec cette autorisation.</string>
+    <string name="touch_service_description">Permet à Plato Helper de toucher l\'écran à ta place au Puissance 4, aux petits carrés et à Bankroll, seulement quand «\u00A0Jouer tout seul\u00A0» est activé et que c\'est ton tour. L\'appli ne lit pas le contenu des autres applis avec cette autorisation.</string>
 </resources>

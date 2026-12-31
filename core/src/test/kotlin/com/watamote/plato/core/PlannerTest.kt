@@ -84,7 +84,8 @@ class PlannerTest {
     /** A course described directly, without going through the detector. */
     private fun scene(
         ball: Pt, hole: Pt, portals: List<Pt> = emptyList(), pushes: List<Pt> = emptyList(),
-        carpet: (x: Int, y: Int) -> Int = { _, _ -> 0 }, wall: (x: Int, y: Int) -> Boolean = { _, _ -> false }
+        carpet: (x: Int, y: Int) -> Int = { _, _ -> 0 }, ground: (x: Int, y: Int) -> Ground = { _, _ -> Ground.GRASS },
+        wall: (x: Int, y: Int) -> Boolean = { _, _ -> false }
     ): Scene {
         val w = 360
         val h = 780
@@ -97,7 +98,7 @@ class PlannerTest {
         return Scene(
             w, h, arena, walls, BooleanArray(w * h), BooleanArray(w * h),
             ByteArray(w * h) { carpet(it % w, it / w).toByte() }, pushes, portals, listOf(hole),
-            ball, 6f, purple, Ground.GRASS
+            ball, 6f, purple, ByteArray(w * h) { ground(it % w, it / w).ordinal.toByte() }
         )
     }
 
@@ -147,10 +148,33 @@ class PlannerTest {
     @Test
     fun aTapIsNotEnoughButFullForceIsTooMuch() {
         val power = PowerModel()
-        val near = ShotPlanner.plan(scene(Pt(180f, 400f), Pt(180f, 300f)), power)!!
-        val far = ShotPlanner.plan(scene(Pt(180f, 660f), Pt(180f, 240f)), power)!!
-        assertTrue("${near.reach}", near.reach in 105f..200f)
-        assertTrue("${far.reach}", far.reach in 430f..650f)
+        for (distance in listOf(60f, 100f, 200f, 300f, 400f)) {
+            val plan = ShotPlanner.plan(scene(Pt(180f, 660f), Pt(180f, 660f - distance)), power)!!
+            assertEquals(Ending.HOLE, plan.ending)
+            val justEnough = power.percentFor(Ground.GRASS, distance - 6.5f)
+            assertTrue("$distance: ${plan.percent} instead of $justEnough", plan.percent in justEnough * 1.03f..justEnough * 1.4f)
+        }
+    }
+
+    @Test
+    fun slowGroundsOnTheWayNeedAStrongerShot() {
+        val power = PowerModel()
+        fun percent(ground: (x: Int, y: Int) -> Ground) =
+            ShotPlanner.plan(scene(Pt(180f, 640f), Pt(180f, 340f), ground = ground), power)!!.also { assertEquals(Ending.HOLE, it.ending) }.percent
+        val ice = percent { _, _ -> Ground.ICE }
+        val half = percent { _, y -> if (y in 440..540) Ground.GRASS else Ground.ICE }
+        val grass = percent { _, _ -> Ground.GRASS }
+        assertTrue("$ice $half $grass", ice * 1.1f < half && half * 1.1f < grass)
+    }
+
+    @Test
+    fun theWayBackIsAsLongAsTheWay() {
+        // A shot that is only just possible at full strength, over three grounds.
+        val power = PowerModel()
+        val s = scene(Pt(60f, 660f), Pt(60f, 230f), ground = { _, y -> if (y > 560) Ground.GRASS else if (y > 330) Ground.ICE else Ground.PINK })
+        val plan = ShotPlanner.plan(s, power)!!
+        assertTrue("${plan.ending} ${plan.percent}", plan.percent <= 100f)
+        assertNeverInWalls(s, plan.shot)
     }
 
     @Test
@@ -180,7 +204,7 @@ class PlannerTest {
         val harder = plan(0.6f)
         assertEquals(Ending.HOLE, usual.ending)
         assertEquals(Ending.HOLE, harder.ending)
-        assertTrue("${usual.reach} ${harder.reach}", harder.reach > usual.reach * 1.2f)
+        assertTrue("${usual.percent} ${harder.percent}", harder.percent > usual.percent * 1.15f)
     }
 
     @Test

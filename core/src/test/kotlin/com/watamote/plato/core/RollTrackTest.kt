@@ -12,20 +12,29 @@ import kotlin.random.Random
 
 /** Shots played by made-up games, each with its own way of slowing the ball down. */
 class RollTrackTest {
-    /** @param slowDown speed after one image, from the speed before; pixels per second, 60 images per second */
+    /**
+     * @param heavier how much more the ball slows down on each ground
+     * @param slowDown speed after one image, from the speed before; pixels per second, 60 images per second
+     */
     private class Game(
         val name: String, val speedPerPercent: Float, val rebound: Float, val exact: Boolean,
-        val offset: Float = 0f, val slowDown: (Float) -> Float
+        val offset: Float = 0f, val heavier: Map<Ground, Int> = emptyMap(), val slowDown: (Float) -> Float
     ) {
         fun start(percent: Float) = (percent + offset) * speedPerPercent
 
+        fun slowed(speed: Float, ground: Ground): Float {
+            var v = speed
+            repeat(heavier[ground] ?: 1) { v = slowDown(v) }
+            return v
+        }
+
         /** Distance rolled on open ground. */
-        fun distance(percent: Float): Float {
+        fun distance(percent: Float, ground: Ground = Ground.GRASS): Float {
             var v = start(percent)
             var sum = 0f
             while (v > 0f) {
                 sum += v / 60
-                v = slowDown(v)
+                v = slowed(v, ground)
             }
             return sum
         }
@@ -41,7 +50,7 @@ class RollTrackTest {
 
     private val ball = Pt(180f, 600f)
 
-    private fun scene(hole: Pt = Pt(300f, 260f)): Scene {
+    private fun scene(hole: Pt = Pt(300f, 260f), ground: (x: Int, y: Int) -> Ground = { _, _ -> Ground.GRASS }): Scene {
         val w = 360
         val h = 780
         val walls = BooleanArray(w * h) {
@@ -52,7 +61,7 @@ class RollTrackTest {
         val arena = Blob(IntArray(0), 0, 200, 359, 699, Pt(180f, 450f))
         return Scene(
             w, h, arena, walls, BooleanArray(w * h), BooleanArray(w * h), ByteArray(w * h), emptyList(),
-            emptyList(), listOf(hole), ball, 6f, argb(170, 34, 220), Ground.GRASS
+            emptyList(), listOf(hole), ball, 6f, argb(170, 34, 220), ByteArray(w * h) { ground(it % w, it / w).ordinal.toByte() }
         )
     }
 
@@ -61,10 +70,10 @@ class RollTrackTest {
      * @param still seconds without any image before the ball leaves: there is none while nothing changes
      */
     private fun watch(
-        game: Game, percent: Float, angle: Float, imagesPerSecond: Int, random: Random, still: Float = 0f
+        game: Game, percent: Float, angle: Float, imagesPerSecond: Int, random: Random, still: Float = 0f, scene: Scene = scene()
     ): RollTrack {
         val read = Aim(angle + random.nextFloat() * 0.02f - 0.01f, percent + random.nextFloat() * 1.6f - 0.8f)
-        val track = RollTrack(scene(), read)
+        val track = RollTrack(scene, read)
         var x = ball.x
         var y = ball.y
         var dx = cos(angle)
@@ -94,7 +103,7 @@ class RollTrackTest {
                 dy = -dy
                 v *= game.rebound
             }
-            v = game.slowDown(v)
+            v = game.slowed(v, scene.groundAt(Pt(x, y)))
             if (v <= 0f && time > 15f) break
             if (v <= 0f && next < time) next = time
             if (v <= 0f) {
@@ -112,7 +121,7 @@ class RollTrackTest {
             val random = Random(seed)
             val power = PowerModel()
             val still = if (seed % 2 == 0) 3f else 0f
-            val shot = watch(game, percent, -1.2f + random.nextFloat() * 0.4f, images, random, still).measure(power)
+            val shot = watch(game, percent, -1.2f + random.nextFloat() * 0.4f, images, random, still).measure(power)?.told?.firstOrNull()
             if (shot == null) {
                 worst += 9f to "${game.name}, $percent %, $images images/s: nothing measured"
                 continue
@@ -127,10 +136,45 @@ class RollTrackTest {
             }
         }
         worst.sortByDescending { it.first }
-        val summary = "${worst.size} cases, worst: ${worst.take(5)}"
+        val summary = "${worst.size} cases, usual ${worst[worst.size / 2].first}, one in twenty ${worst[worst.size / 20].first}, worst: ${worst.take(5)}"
         assertTrue(summary, worst[worst.size / 2].first < 0.03f)
         assertTrue(summary, worst[worst.size / 20].first < 0.08f)
         assertTrue(summary, worst[0].first < 0.2f)
+    }
+
+    @Test
+    fun tellsTheGroundsApart() {
+        // Patches of grass and of something slower on the ice.
+        val mixed = scene { x, y ->
+            when {
+                (x - 230) * (x - 230) + (y - 470) * (y - 470) < 55 * 55 -> Ground.PINK
+                y in 330..400 || y > 570 -> Ground.GRASS
+                else -> Ground.ICE
+            }
+        }
+        val heavier = mapOf(Ground.ICE to 1, Ground.GRASS to 2, Ground.PINK to 4)
+        val games = listOf(
+            Game("drag, then a sudden stop", 9f, 1f, true, heavier = heavier) { v -> (v * 0.985f).let { if (it < 25f) 0f else it } },
+            Game("both", 10f, 1f, false, heavier = heavier) { v -> v * 0.988f - 0.9f },
+            Game("both, soft walls", 10f, 0.8f, true, heavier = heavier) { v -> v * 0.988f - 0.9f }
+        )
+        val random = Random(3)
+        val off = ArrayList<Pair<Float, String>>()
+        for (game in games) for (images in listOf(60, 20, 8)) repeat(4) { round ->
+            val power = PowerModel()
+            for (percent in listOf(55f, 30f, 75f, 40f, 90f, 25f)) {
+                watch(game, percent, -1.35f + random.nextFloat() * 0.5f, images, random, scene = mixed).measure(power)?.let { power.learn(it.told) }
+            }
+            for (ground in heavier.keys) for (percent in listOf(15f, 30f, 60f)) {
+                val advised = power.percentFor(ground, game.distance(percent, ground))
+                off += abs(advised / percent - 1) to "${game.name}, $images images/s, $ground: $advised instead of $percent ($round)"
+            }
+        }
+        off.sortByDescending { it.first }
+        val summary = "${off.size} cases, usual ${off[off.size / 2].first}, one in ten ${off[off.size / 10].first}, worst ${off.take(6)}"
+        assertTrue(summary, off[off.size / 2].first < 0.05f)
+        assertTrue(summary, off[off.size / 10].first < 0.13f)
+        assertTrue(summary, off[0].first < 0.45f)
     }
 
     @Test
@@ -140,9 +184,9 @@ class RollTrackTest {
         val random = Random(5)
         val power = PowerModel()
         for (percent in listOf(40f, 15f, 60f, 25f, 10f)) {
-            val shot = watch(game, percent, -1.2f + random.nextFloat() * 0.4f, 30, random).measure(power)
-            assertNotNull(shot)
-            assertTrue(power.learn(shot!!))
+            val lesson = watch(game, percent, -1.2f + random.nextFloat() * 0.4f, 30, random).measure(power)
+            assertNotNull(lesson)
+            assertTrue(power.learn(lesson!!.told))
         }
         val reloaded = PowerModel.load(power.save())
         for (percent in listOf(8f, 12f, 20f, 35f, 55f)) {
@@ -154,7 +198,7 @@ class RollTrackTest {
     @Test
     fun aShotMeasuredWrongDoesNotSpoilTheOthers() {
         val game = games[3]
-        fun shot(percent: Float, seed: Int) = watch(game, percent, -1.1f, 30, Random(seed)).measure(PowerModel())!!
+        fun shot(percent: Float, seed: Int) = watch(game, percent, -1.1f, 30, Random(seed)).measure(PowerModel())!!.told.single()
         val good = listOf(40f, 20f, 60f, 30f, 15f).mapIndexed { i, percent -> shot(percent, i) }
         fun wrong(s: PowerModel.Shot, faster: Float, further: Float) = PowerModel.Shot(
             s.ground, s.percent, s.speed * faster, RollLaw(s.law.level * further, s.law.shape), s.rebound, s.doubt

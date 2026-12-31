@@ -31,7 +31,19 @@ class BoxLayout(val columns: Int, val rows: Int) {
         intArrayOf(horizontal(c, r), horizontal(c, r + 1), vertical(c, r), vertical(c + 1, r))
     }
 
-    /** The box on each side of a line, or -1 outside of the board. */
+    /** The box above a line, or on its left, then the one on the other side; -1 outside of the board. */
+    internal val beside = Array(lines) { line ->
+        val c = column(line)
+        val r = row(line)
+        val before = if (isHorizontal(line)) (if (r > 0) (r - 1) * columns + c else -1) else if (c > 0) r * columns + c - 1 else -1
+        val after = if (isHorizontal(line)) (if (r < rows) r * columns + c else -1) else if (c < columns) r * columns + c else -1
+        intArrayOf(before, after)
+    }
+
+    /** Each line alone. */
+    internal val single = Array(lines) { intArrayOf(it) }
+
+    /** The box on each side of a line, or -1 outside of the board; the first one is always there. */
     val sides = Array(lines) { line -> (0 until boxes).filter { line in around[it] }.let { intArrayOf(it[0], it.getOrElse(1) { -1 }) } }
 }
 
@@ -58,20 +70,24 @@ class BoxAdvice(val line: Int, val move: BoxMove, val boxes: Int, val outlook: B
 /**
  * Plays dots and boxes. It relies on what is known of the game: when boxes can be taken, take them
  * all, or leave exactly the last two (four in a ring) to make the other player open the next ones.
+ *
+ * What is worked out for a position helps for the next ones. Several threads can use it.
  */
 class BoxSolver(val layout: BoxLayout) {
     private val memory = Memory()
+    /** With more lines than that which give nothing, giving a box is nearly always a waste. */
+    private val enoughSafe = layout.boxes / 3
 
     /**
      * @param drawn the lines already there, numbered like in [BoxLayout]
      * @param lead my boxes minus those of the other player so far
+     * @param compareMs time to compare the lines with each other while the game is too open to work it out
+     * @param isAlone uses only the thread that calls it
      */
-    fun advise(drawn: BooleanArray, lead: Int, budgetMs: Long): BoxAdvice? {
+    fun advise(drawn: BooleanArray, lead: Int, budget: Budget, compareMs: Long = 300, isAlone: Boolean = false): BoxAdvice? {
         val position = Position(layout, drawn)
         if (position.left == 0) return null
-        val deadline = System.nanoTime() + budgetMs * 1_000_000
-        val sampling = budgetMs * 1_000_000 / 3
-        val string = position.lastString() ?: return choose(position, lead, deadline, sampling)
+        val string = position.lastString() ?: return choose(position, lead, budget, compareMs, isAlone)
         // Whatever comes next, these boxes are to be taken.
         if (string.boxes > string.toLeave) return BoxAdvice(string.take, BoxMove.TAKE, string.closes, BoxOutlook.UNKNOWN)
 
@@ -80,14 +96,13 @@ class BoxSolver(val layout: BoxLayout) {
         if (position.left == 0) return take
         // The last ones: take them and play again, or leave them and let the other one play?
         val margin = try {
-            Search(position, memory, Budget(deadline)).value(0).toFloat()
+            Search(position, memory, budget).value(0).toFloat()
         } catch (e: OutOfTime) {
             // Too open: compare how often each choice wins.
-            val now = System.nanoTime()
-            val again = Sampling(Position(layout, position.drawn()), lead + boxes)
-            again.run(now + sampling / 2)
-            val passed = Sampling(Position(layout, position.drawn()), boxes - lead)
-            passed.run(now + sampling)
+            val again = Sampling(Position(layout, position.drawn()), lead + boxes, enoughSafe)
+            again.run(compareMs / 2)
+            val passed = Sampling(Position(layout, position.drawn()), boxes - lead, enoughSafe)
+            passed.run(compareMs / 2)
             return if (again.chance() >= 1 - passed.chance()) take
             else BoxAdvice(string.leave, BoxMove.LEAVE, boxes, BoxOutlook.UNKNOWN)
         }
@@ -99,32 +114,43 @@ class BoxSolver(val layout: BoxLayout) {
     }
 
     /** The best line when there is nothing to take. */
-    private fun choose(position: Position, lead: Int, deadline: Long, sampled: Long): BoxAdvice {
+    private fun choose(position: Position, lead: Int, budget: Budget, compareMs: Long, isAlone: Boolean): BoxAdvice {
         val moves = Position.Moves(layout.lines)
         position.list(moves)
-        val solvable = position.free.count { it } <= MAX_SOLVABLE
-        val sampling = Sampling(Position(layout, position.drawn()), lead)
-        if (moves.count > 1) sampling.run(minOf(System.nanoTime() + if (solvable) sampled / 4 else sampled, deadline))
-        val visits = sampling.root.children.orEmpty().associate { it.line to it.visits }
-        var candidates = (0 until moves.count).sortedByDescending { visits[moves.lines[it]] ?: -moves.sizes[it] }
         fun advice(i: Int, outlook: BoxOutlook): BoxAdvice {
             val given = Position(layout, position.drawn()).give(moves.lines[i])
             val forced = (0 until moves.count).all { moves.sizes[it] > 0 }
             return BoxAdvice(moves.lines[i], if (given > 0) BoxMove.GIVE else BoxMove.SAFE, given, outlook, forced)
         }
-        if (!solvable) return advice(candidates[0], BoxOutlook.UNKNOWN)
-
-        // First win, then by as many boxes as there is time to look for.
-        var best = -1
+        val solvable = isSolvable(position.free)
         var goal = maxOf(1 - lead, -position.left)
         if ((goal + position.left) % 2 != 0) goal++
+
+        fun works(i: Int, goal: Int, part: Budget) = Search(Position(layout, position.drawn()), memory, part)
+            .works(moves.lines[i], moves.sizes[i], moves.costs[i], goal)
+
+        // Often it was worked out already, with the previous line.
+        val known = if (solvable) Search(position, memory, budget).known(goal) else -1
+        var best = (0 until moves.count).firstOrNull { moves.lines[it] == known } ?: -1
+        try {
+            if (best >= 0 && !works(best, goal, budget.part(compareMs))) best = -1
+        } catch (e: OutOfTime) {
+            best = -1
+        }
+        var candidates = if (best >= 0) listOf(best) + ((0 until moves.count) - best) else {
+            val sampling = Sampling(Position(layout, position.drawn()), lead, enoughSafe)
+            if (moves.count > 1) sampling.run(if (solvable) compareMs / 4 else compareMs)
+            val visits = sampling.root.children.orEmpty().associate { it.line to it.visits }
+            (0 until moves.count).sortedByDescending { visits[moves.lines[it]] ?: -moves.sizes[it] }
+        }
+        if (!solvable) return advice(candidates[0], BoxOutlook.UNKNOWN)
+        if (best >= 0) goal += 2
+
+        // First win, then by as many boxes as there is time to look for.
         while (goal <= position.left) {
             val lost = BooleanArray(moves.count)
-            val found = firstThat(candidates, deadline) { i, budget ->
-                val works = Search(Position(layout, position.drawn()), memory, budget)
-                    .works(moves.lines[i], moves.sizes[i], moves.costs[i], goal)
-                if (!works) lost[i] = true
-                works
+            val found = firstThat(candidates, if (best >= 0) budget.part(compareMs) else budget, isAlone) { i, part ->
+                works(i, goal, part).also { if (!it) lost[i] = true }
             }
             if (found != null) {
                 best = found
@@ -135,7 +161,7 @@ class BoxSolver(val layout: BoxLayout) {
             if (best >= 0) break
             val open = candidates.filter { !lost[it] }
             return if (open.isNotEmpty()) advice(open[0], BoxOutlook.UNKNOWN)
-            else advice(trickiest(position, moves, candidates, 1 + lead, deadline), BoxOutlook.LOSS)
+            else advice(trickiest(position, moves, candidates, 1 + lead, budget.part(3 * compareMs), isAlone), BoxOutlook.LOSS)
         }
         return if (best >= 0) advice(best, BoxOutlook.WIN) else advice(candidates[0], BoxOutlook.LOSS)
     }
@@ -144,16 +170,18 @@ class BoxSolver(val layout: BoxLayout) {
      * Every line loses against someone who makes no mistake: picks the one with the fewest good answers.
      * @param goal margin that the other player needs from there
      */
-    private fun trickiest(position: Position, moves: Position.Moves, candidates: List<Int>, goal: Int, deadline: Long): Int {
+    private fun trickiest(
+        position: Position, moves: Position.Moves, candidates: List<Int>, goal: Int, budget: Budget, isAlone: Boolean
+    ): Int {
         val good = FloatArray(moves.count) { 2f }
-        candidates.parallelStream().forEach { i ->
+        stream(candidates, isAlone).forEach { i ->
             val after = Position(layout, position.drawn())
             val given = after.give(moves.lines[i])
             val answers = Position.Moves(layout.lines)
             after.list(answers)
             if (answers.count == 0) return@forEach
             try {
-                val search = Search(after, memory, Budget(deadline))
+                val search = Search(after, memory, budget)
                 good[i] = (0 until answers.count).count {
                     search.works(answers.lines[it], answers.sizes[it], answers.costs[it], goal - given)
                 } / answers.count.toFloat()
@@ -165,15 +193,15 @@ class BoxSolver(val layout: BoxLayout) {
     }
 
     /** Tries several at the same time, and stops at the first success. */
-    private fun firstThat(candidates: List<Int>, deadline: Long, works: (Int, Budget) -> Boolean): Int? {
-        val budget = Budget(deadline)
+    private fun firstThat(candidates: List<Int>, whole: Budget, isAlone: Boolean, works: (Int, Budget) -> Boolean): Int? {
+        val budget = whole.part(LONGEST_MS)
         val found = AtomicInteger(-1)
-        candidates.parallelStream().forEach { i ->
-            if (budget.over) return@forEach
+        stream(candidates, isAlone).forEach { i ->
+            if (budget.isOver) return@forEach
             try {
                 if (works(i, budget)) {
                     found.compareAndSet(-1, i)
-                    budget.over = true
+                    budget.stop()
                 }
             } catch (e: OutOfTime) {
                 // nothing is known about this one
@@ -182,22 +210,18 @@ class BoxSolver(val layout: BoxLayout) {
         return found.get().takeIf { it >= 0 }
     }
 
+    private fun stream(list: List<Int>, isAlone: Boolean) = if (isAlone) list.stream() else list.parallelStream()
+
+    /** Is the end of the game close enough to be worked out? */
+    fun isSolvable(free: BooleanArray) = free.count { it } <= MAX_SOLVABLE
+
     /** Margin of the player to move, when there is nothing to take. */
-    internal fun exact(drawn: BooleanArray) = Search(Position(layout, drawn), memory, Budget(Long.MAX_VALUE)).value(0)
+    internal fun exact(drawn: BooleanArray) = Search(Position(layout, drawn), memory, Budget.ofMillis(LONGEST_MS)).value(0)
 
     private companion object {
         /** Lines left from which it is worth trying to work out the game. */
         const val MAX_SOLVABLE = 43
-    }
-}
-
-internal class OutOfTime : RuntimeException(null, null, false, false)
-
-internal class Budget(private val deadline: Long) {
-    @Volatile var over = false
-
-    fun check() {
-        if (over || System.nanoTime() > deadline) throw OutOfTime()
+        const val LONGEST_MS = 3_600_000L
     }
 }
 
@@ -483,6 +507,12 @@ internal class Search(private val position: Position, private val memory: Memory
         }
     }
 
+    /** A line that was found to win by at least [goal] boxes, or -1. */
+    fun known(goal: Int): Int {
+        val known = memory.find(position.list(lists[depth]))
+        return if (known != Memory.NOTHING && Memory.low(known) >= goal) Memory.best(known) else -1
+    }
+
     /** Can the player to move win by at least this many boxes? */
     fun atLeast(margin: Int): Boolean {
         val left = position.left
@@ -540,7 +570,7 @@ internal class Search(private val position: Position, private val memory: Memory
 }
 
 /** Compares lines by playing many games at random, while there are too many of them to work out. */
-internal class Sampling(private val position: Position, private val lead: Int, seed: Long = 1) {
+internal class Sampling(private val position: Position, private val lead: Int, private val enoughSafe: Int, seed: Long = 1) {
     class Node(val line: Int, val size: Int) {
         var visits = 0
         var wins = 0f
@@ -564,8 +594,9 @@ internal class Sampling(private val position: Position, private val lead: Int, s
         return ((random ushr 33) * n ushr 31).toInt()
     }
 
-    fun run(deadline: Long) {
-        do repeat(50) { playOne() } while (System.nanoTime() < deadline)
+    fun run(millis: Long) {
+        val budget = Budget.ofMillis(millis)
+        do repeat(50) { playOne() } while (!budget.isOver)
     }
 
     /** How often the player to move wins. */
@@ -601,11 +632,15 @@ internal class Sampling(private val position: Position, private val lead: Int, s
         }
     }
 
-    /** The lines that give nothing, or no more than two boxes to change who will have to open the big ones. */
+    /**
+     * The lines that give nothing. Once there are only a few of them, also those that give no more than
+     * two boxes, to change who will have to open the big ones.
+     */
     private fun expand(): Array<Node> {
         position.list(moves)
+        val most = if ((0 until moves.count).count { moves.sizes[it] == 0 } > enoughSafe) 0 else 2
         val out = ArrayList<Node>()
-        for (i in 0 until moves.count) if (moves.sizes[i] <= 2) out.add(Node(moves.lines[i], moves.sizes[i]))
+        for (i in 0 until moves.count) if (moves.sizes[i] <= most) out.add(Node(moves.lines[i], moves.sizes[i]))
         if (out.none { it.size == 0 }) out.clear() // [finish] does that well
         out.shuffle(java.util.Random(below(1 shl 30).toLong()))
         return out.toTypedArray()

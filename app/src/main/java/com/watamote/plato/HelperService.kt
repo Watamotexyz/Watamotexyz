@@ -16,10 +16,12 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
+import android.os.Process
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import com.watamote.plato.ui.MainActivity
+import java.util.concurrent.Executors
 
 /** Keeps the screen capture, the overlay and the [Watcher] alive while the user is in Plato. */
 class HelperService : Service() {
@@ -27,6 +29,13 @@ class HelperService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val thread = HandlerThread("plato-helper")
     private lateinit var worker: Handler
+    /** Thinks ahead, and leaves the processor to the game whenever it needs it. */
+    private val background = Executors.newSingleThreadExecutor { task ->
+        Thread({
+            Process.setThreadPriority(5 * Process.THREAD_PRIORITY_LESS_FAVORABLE)
+            task.run()
+        }, "plato-ahead")
+    }
     private var projection: MediaProjection? = null
     private var capture: ScreenCapture? = null
     private var overlay: Overlay? = null
@@ -62,13 +71,18 @@ class HelperService : Service() {
         val screen = ScreenCapture(granted, width, height, metrics.densityDpi, worker)
         capture = screen
         val options = Options(this)
-        val watcher = Watcher(this, options, worker, screen, width) { block -> main.post { overlay?.block() } }
+        val watcher = Watcher(
+            this, options, worker, screen, width,
+            onMain = { block -> main.post { overlay?.block() } },
+            inBackground = { task -> if (!background.isShutdown) background.execute(task) }
+        )
         overlay = Overlay(
             this, width, height,
             onTap = { worker.post { watcher.onBubbleTap() } },
             onLongPress = { worker.post { watcher.onBubbleLongPress() } },
             onScreenTap = { x, y -> worker.post { watcher.onScreenTap(x, y) } },
-            onMenu = { isOpen -> worker.post { watcher.onMenu(isOpen) } }
+            onMenu = { isOpen -> worker.post { watcher.onMenu(isOpen) } },
+            onButtonMoved = { area -> worker.post { watcher.onButtonMoved(area) } }
         ).apply { setPlaysAlone(options.playsAlone) }
         watcher.start()
         running = this
@@ -99,6 +113,7 @@ class HelperService : Service() {
     }
 
     override fun onDestroy() {
+        background.shutdownNow()
         worker.removeCallbacksAndMessages(null)
         val closing = capture
         val stopping = projection

@@ -1,20 +1,20 @@
 package com.watamote.plato
 
 import android.content.Context
+import android.graphics.RectF
 import android.os.Handler
 import android.os.SystemClock
 import android.util.Log
 import com.watamote.plato.core.Area
 import com.watamote.plato.core.Frame
 import com.watamote.plato.core.Pt
-import com.watamote.plato.core.SceneDetector
 import com.watamote.plato.ui.MainActivity
 
 /**
- * Follows what happens in Plato: when "À votre tour" shows up it recognizes the game, looks at it
- * once without our own drawing on it, and lets that [Game] show what to play until it is played.
+ * Follows what happens in Plato. It looks at the screen every time something changes there: as soon
+ * as a [Game] has all that it needs, it can think, then show what to play until it is played.
  *
- * Everything here runs on [worker]'s thread, except the blocks given to [ui].
+ * Everything here runs on [worker]'s thread, except the blocks given to [ui] and [later].
  */
 class Watcher(
     override val context: Context,
@@ -22,40 +22,75 @@ class Watcher(
     private val worker: Handler,
     private val capture: ScreenCapture,
     screenWidth: Int,
-    private val onMain: (Overlay.() -> Unit) -> Unit
+    private val onMain: (Overlay.() -> Unit) -> Unit,
+    private val inBackground: (() -> Unit) -> Unit
 ) : Host {
-    private enum class Mode { WAITING, BUSY, PLAYING, ASKING }
+    private enum class Mode { WAITING, THINKING, PLAYING, ASKING }
 
     override val scale = screenWidth / Frame.WORK_WIDTH.toFloat()
     override var debug = false
         private set
+    override var timing = ""
+        private set
 
-    private val games = listOf(FourGame(this), BoxGame(this), GolfGame(this))
-    /** The one being played or asking something. */
-    private var game: Game? = null
-
+    private val games = listOf(FourGame(this), BoxGame(this), GolfGame(this), BankrollGame(this))
+    /** The one on screen, or the last one that was: the others are looked for after it. */
+    @Volatile private var game: Game = games[0]
     private var mode = Mode.WAITING
-    /** How many looks in a row found my turn and nothing moving. */
-    private var steady = 0
-    private var attempts = 0
-    /** We asked the user to touch the button: that is not for the menu. */
-    private var expectsTap = false
     /** The menu hides a part of the game: nothing is done until it is closed. */
     private var isPaused = false
+    /** Nothing to say until something changes on the screen. */
+    private var isResting = false
+    private var hasMessage = false
+    /** We asked the user to touch the button: that is not for the menu. */
+    private var expectsTap = false
 
-    private val tick = object : Runnable {
-        override fun run() {
-            val playing = game.takeIf { mode == Mode.PLAYING }
-            worker.postDelayed(this, playing?.pace ?: TICK_MS)
-            if (!isPaused) guarded {
-                if (playing != null) playing.follow() else if (mode == Mode.WAITING) waitForTurn()
-            }
+    // Times are those of SystemClock.uptimeMillis, or 0.
+    private var lastLook = 0L
+    private var nextLook = Long.MAX_VALUE
+    private var gameSeenAt = 0L
+    private var turnSince = 0L
+    private var thinkingSince = 0L
+    /** The user wants an answer: by then they get one, even if it is that there is none. */
+    private var askedUntil = 0L
+    /** What we changed on the screen shows on the images from then on. */
+    private var cleanAt = 0L
+    private var changes = 0
+
+    /** Where our button is, in the frame. */
+    private var button = Area(0, 0, 0, 0)
+    private var buttonHiddenAt = 0L
+    /** Looked under the button already, this turn. */
+    private var hasPeeked = false
+
+    private val look = Runnable {
+        nextLook = Long.MAX_VALUE
+        if (!isPaused) guarded {
+            if (mode == Mode.WAITING) waitForGame() else if (mode == Mode.PLAYING) game.follow(Sight(capture))
         }
+        lastLook = SystemClock.uptimeMillis()
+        // No image comes while nothing moves, but some games also wait for time to pass.
+        lookAt(lastLook + IDLE_MS)
+    }
+
+    private fun lookAt(time: Long) {
+        if (time >= nextLook) return
+        nextLook = time
+        worker.removeCallbacks(look)
+        worker.postAtTime(look, time)
     }
 
     fun start() {
-        capture.onImage = { shownAt -> if (mode == Mode.PLAYING && !isPaused) guarded { game?.onImage(shownAt) } }
-        worker.post(tick)
+        capture.onImage = ::onImage
+        worker.post(look)
+        later { games.forEach { it.warmUp() } }
+    }
+
+    private fun onImage(shownAt: Long) {
+        if (isPaused) return
+        if (mode == Mode.PLAYING) guarded { game.onImage(shownAt) }
+        val isAwake = SystemClock.uptimeMillis() - gameSeenAt < AWAKE_MS
+        lookAt(lastLook + if (mode == Mode.PLAYING) game.pace else if (isAwake) PACE_MS else SLOW_PACE_MS)
     }
 
     // --- What the user touches ---
@@ -66,8 +101,8 @@ class Watcher(
             expectsTap -> recompute()
             else -> {
                 val alone = options.playsAlone
-                val items = listOf(
-                    MenuView.Item("Jouer tout seul : " + if (alone) "OUI" else "NON", alone, ::switchPlaysAlone),
+                val items = listOf(MenuView.Item("Jouer tout seul : " + if (alone) "OUI" else "NON", alone, ::switchPlaysAlone)) +
+                    game.choices() + listOf(
                     MenuView.Item("Recalculer") { worker.post(::recompute) },
                     MenuView.Item(if (debug) "Cacher la détection" else "Voir ce qui est détecté", debug) {
                         worker.post(::onBubbleLongPress)
@@ -80,16 +115,22 @@ class Watcher(
 
     fun onMenu(isOpen: Boolean) {
         isPaused = isOpen
+        if (!isOpen) lookAt(0)
+    }
+
+    fun onButtonMoved(on: RectF) {
+        button = Area((on.left / scale).toInt(), (on.top / scale).toInt(), (on.right / scale).toInt() + 1, (on.bottom / scale).toInt() + 1)
     }
 
     fun onBubbleLongPress() {
-        if (mode == Mode.BUSY) return
         debug = !debug
-        analyze(askUser = true)
+        recompute()
     }
 
-    private fun recompute() {
-        if (mode != Mode.BUSY) analyze(askUser = true)
+    override fun recompute() {
+        if (mode == Mode.THINKING) return
+        askedUntil = SystemClock.uptimeMillis() + ASKED_MS
+        reset()
     }
 
     /** Main thread. */
@@ -104,67 +145,109 @@ class Watcher(
 
     fun onScreenTap(x: Float, y: Float) {
         if (mode != Mode.ASKING) return
-        game?.onPointed(Pt(x / scale, y / scale))
-        analyze(askUser = true)
+        game.onPointed(Pt(x / scale, y / scale))
+        recompute()
     }
 
-    // --- Whose turn is it, and at which game? ---
+    // --- Is there something to do in a game? ---
 
-    private fun waitForTurn() {
-        val frame = capture.grab() ?: return
-        val turn = SceneDetector.detectTurn(frame)
-        if (turn == null) {
-            steady = 0
-            attempts = 0
-            games.forEach { it.onTurnOver() }
-            return
-        }
-        if (attempts >= MAX_ATTEMPTS) return
+    private fun waitForGame() {
+        val now = SystemClock.uptimeMillis()
+        if (now < cleanAt) return lookAt(cleanAt)
+        if (buttonHiddenAt != 0L && now - buttonHiddenAt > HIDDEN_MS) showButton()
+        val sight = Sight(capture)
+        if (sight.turn == null) {
+            turnSince = 0
+            hasPeeked = false
+        } else if (turnSince == 0L) turnSince = now
 
-        var look = Game.Look.ABSENT
-        for (game in games) {
-            look = game.look(frame, turn)
-            if (look != Game.Look.ABSENT) break
-        }
-        steady = if (look == Game.Look.MOVING) 1 else steady + 1
-        val ready = when (look) {
-            Game.Look.MOVING -> false
-            // Nothing known, but our own button may be hiding it: look once without it.
-            Game.Look.ABSENT -> steady == 8
-            Game.Look.STILL -> steady == 2 || steady % 8 == 0
-        }
-        if (ready) analyze(askUser = false)
-    }
-
-    /** Clears our drawing, waits for the screen to repaint, then looks at the clean game. */
-    private fun analyze(askUser: Boolean) {
-        mode = Mode.BUSY
-        attempts++
-        expectsTap = false
-        worker.removeCallbacks(hideMessage)
-        ui {
-            setTouchable(false)
-            show(OverlayContent())
-            setBubbleVisible(false)
-        }
-        worker.postDelayed({
-            val frame = capture.grab()
-            ui {
-                setBubbleVisible(true)
-                setBubbleState(BubbleView.State.THINKING)
-            }
-            val started = SystemClock.uptimeMillis()
-            guarded {
-                val turn = frame?.let { SceneDetector.detectTurn(it) }
-                when {
-                    frame == null -> reset()
-                    games.any { it.study(frame, turn, askUser) } -> Unit
-                    askUser -> message("Aucun jeu reconnu", frame.height * 0.8f)
-                    else -> reset()
+        for (candidate in listOf(game) + (games - game)) {
+            when (candidate.look(sight, askedUntil != 0L)) {
+                Game.Look.ABSENT -> {
+                    if (candidate == game) isResting = false
+                    continue
+                }
+                Game.Look.MOVING -> {
+                    isResting = false
+                    lookAt(now + AGAIN_MS)
+                }
+                Game.Look.READY -> if (!isResting) when {
+                    hasMessage || isUnderButton(candidate.area) -> clear(candidate.area)
+                    else -> {
+                        game = candidate
+                        think()
+                    }
                 }
             }
-            Log.d(TAG, "analysis took ${SystemClock.uptimeMillis() - started} ms")
-        }, SETTLE_MS)
+            game = candidate
+            gameSeenAt = now
+            return checkAsked(sight)
+        }
+        // Did the user leave our button over the game?
+        if (turnSince != 0L && !hasPeeked && now - turnSince > PEEK_MS && button.top < capture.reduction.height * 4 / 5) {
+            hasPeeked = true
+            clear(null)
+        }
+        checkAsked(sight)
+    }
+
+    private fun checkAsked(sight: Sight) {
+        if (mode != Mode.WAITING || askedUntil == 0L || sight.time < askedUntil) return
+        askedUntil = 0
+        val frame = sight.frame ?: return
+        val place = games.firstNotNullOfOrNull { it.placeForText(frame) }
+        when {
+            place == null -> message("Aucun jeu reconnu", frame.height * 0.8f)
+            sight.turn == null -> message("Ce n'est pas ton tour", place)
+            else -> message("Je n'arrive pas à lire le jeu", place)
+        }
+    }
+
+    private fun isUnderButton(area: Area?) = buttonHiddenAt == 0L && area != null &&
+        button.left < area.right && button.right > area.left && button.top < area.bottom && button.bottom > area.top
+
+    /** Takes away what we show over this part of the screen, or all of it, to look once more. */
+    private fun clear(area: Area?) {
+        hasMessage = false
+        val hides = area == null || isUnderButton(area)
+        if (hides) buttonHiddenAt = SystemClock.uptimeMillis()
+        change {
+            show(OverlayContent())
+            if (hides) setBubbleVisible(false)
+        }
+    }
+
+    private fun showButton() {
+        if (buttonHiddenAt == 0L) return
+        buttonHiddenAt = 0
+        ui { setBubbleVisible(true) }
+    }
+
+    private fun think() {
+        mode = Mode.THINKING
+        thinkingSince = SystemClock.uptimeMillis()
+        val asked = askedUntil != 0L
+        askedUntil = 0
+        expectsTap = false
+        showButton()
+        ui { setBubbleState(BubbleView.State.THINKING) }
+        game.think(asked)
+    }
+
+    /** Changes our windows, and waits until that shows on the images before looking again. */
+    private fun change(action: Overlay.() -> Unit) {
+        val mine = ++changes
+        cleanAt = SystemClock.uptimeMillis() + LONGEST_CHANGE_MS
+        ui {
+            action()
+            whenShown {
+                worker.post {
+                    if (mine != changes) return@post
+                    cleanAt = SystemClock.uptimeMillis() + DELIVERY_MS
+                    lookAt(cleanAt)
+                }
+            }
+        }
     }
 
     // --- For the games ---
@@ -179,42 +262,65 @@ class Watcher(
 
     override fun ui(action: Overlay.() -> Unit) = onMain(action)
 
+    override fun later(task: () -> Unit) = inBackground {
+        try {
+            task()
+        } catch (e: RuntimeException) {
+            Log.e(TAG, "failed in the background", e)
+        }
+    }
+
     override fun present(game: Game, needsTurn: Boolean, action: () -> Unit) {
+        val took = SystemClock.uptimeMillis() - thinkingSince
+        timing = (if (turnSince == 0L) "" else "Vu en ${thinkingSince - turnSince} ms, ") + "réfléchi en $took ms"
+        Log.d(TAG, "answer: $timing")
+        if (took < QUICK_MS) return play(game, action)
         // The game may have moved on while thinking. Images are delivered on this thread: let the
         // ones that arrived in the meantime through first.
         worker.post {
             guarded {
-                if (needsTurn && capture.grab()?.let { SceneDetector.detectTurn(it) } == null) return@guarded reset()
-                mode = Mode.PLAYING
-                this.game = game
-                ui { setBubbleState(BubbleView.State.MY_TURN) }
-                action()
+                if (mode != Mode.THINKING) return@guarded
+                if (needsTurn && Sight(capture).turn == null) reset() else play(game, action)
             }
         }
     }
 
+    private fun play(game: Game, action: () -> Unit) {
+        mode = Mode.PLAYING
+        this.game = game
+        hasMessage = false
+        turnSince = 0
+        ui { setBubbleState(BubbleView.State.MY_TURN) }
+        action()
+    }
+
     override fun reset() {
         mode = Mode.WAITING
-        steady = 0
-        ui {
+        isResting = false
+        hasMessage = false
+        change {
             setTouchable(false)
             setBubbleState(BubbleView.State.IDLE)
             show(OverlayContent())
         }
     }
 
-    override fun again() {
-        if (attempts < MAX_ATTEMPTS) analyze(askUser = false) else reset()
-    }
-
-    override fun progress() {
-        attempts = 0
+    override fun rest() {
+        reset()
+        isResting = true
     }
 
     override fun message(text: String, frameY: Float) {
-        reset()
-        steady = 3 // leave the message readable before the next attempt
-        ui { show(OverlayContent(title = text, textY = frameY * scale)) }
+        mode = Mode.WAITING
+        isResting = true
+        hasMessage = true
+        askedUntil = 0
+        ui {
+            setTouchable(false)
+            setBubbleState(BubbleView.State.IDLE)
+            show(OverlayContent(title = text, textY = frameY * scale))
+        }
+        worker.removeCallbacks(hideMessage)
         worker.postDelayed(hideMessage, MESSAGE_MS)
     }
 
@@ -223,7 +329,10 @@ class Watcher(
         expectsTap = true
     }
 
-    private val hideMessage = Runnable { if (mode == Mode.WAITING) ui { show(OverlayContent()) } }
+    private val hideMessage = Runnable {
+        if (hasMessage) change { show(OverlayContent()) }
+        hasMessage = false
+    }
 
     override fun ask(game: Game, prompt: String) {
         mode = Mode.ASKING
@@ -240,16 +349,28 @@ class Watcher(
             block()
         } catch (e: RuntimeException) {
             Log.e(TAG, "analysis failed", e)
-            reset()
+            rest()
         }
     }
 
     private companion object {
         const val TAG = "PlatoHelper"
-        const val TICK_MS = 400L
-        const val SETTLE_MS = 350L
+        /** Between two looks while the screen changes: when a game was there not long ago, and otherwise. */
+        const val PACE_MS = 40L
+        const val SLOW_PACE_MS = 150L
+        const val AWAKE_MS = 120_000L
+        /** While it does not change. */
+        const val IDLE_MS = 250L
+        /** To see that something does not move any more. */
+        const val AGAIN_MS = 60L
+        const val PEEK_MS = 1000L
+        const val HIDDEN_MS = 700L
+        const val ASKED_MS = 1500L
+        /** For the system to draw what we changed, then for the image to come. */
+        const val LONGEST_CHANGE_MS = 1000L
+        const val DELIVERY_MS = 40L
+        /** After so little time, the game cannot have moved on. */
+        const val QUICK_MS = 60L
         const val MESSAGE_MS = 4000L
-        /** Per turn, so that a screen we cannot read does not make the button blink forever. */
-        const val MAX_ATTEMPTS = 5
     }
 }

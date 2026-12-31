@@ -37,7 +37,7 @@ class FourReplayTest {
                     val bit = FourSolver.bit(c, r)
                     if (board.mine and bit != 0L) "x" else if (board.theirs and bit != 0L) "o" else "."
                 })
-                val a = solver.advise(board.mine, board.theirs, 2000) ?: continue
+                val a = solver.advise(board.mine, board.theirs, Budget.ofMillis(2000)) ?: continue
                 println("advice: column=${a.column + 1} row=${a.row + 1} ${a.outlook} movesToWin=${a.movesToWin} blocks=${a.blocks} avoid=${a.avoid.map { it + 1 }} nodes=${a.nodes}")
             }
         }
@@ -46,10 +46,10 @@ class FourReplayTest {
     private fun showBoxes(frame: Frame, grid: BoxGrid, turn: Turn?) {
         println("boxes: ${grid.columns} x ${grid.rows} at ${grid.left},${grid.top} pitch ${grid.pitch}")
         val started = System.nanoTime()
-        val board = BoxDetector.read(frame, grid, turn ?: Turn(null, 251.75f, 131f))
-        println("read in ${(System.nanoTime() - started) / 1_000_000} ms, lead ${board?.lead}")
-        if (board == null) return
-        val advised = BoxSolver(grid.layout).advise(BooleanArray(grid.layout.lines) { it in board.drawn }, board.lead, 2000)
+        val reading = BoxDetector.read(frame, grid, turn ?: Turn(null, 251.75f, 131f))
+        val board = reading.board
+        println("read in ${(System.nanoTime() - started) / 1_000_000} ms, sure ${reading.isSure}, lead ${board.lead}")
+        val advised = BoxSolver(grid.layout).advise(BooleanArray(grid.layout.lines) { it in board.drawn }, board.lead, Budget.ofMillis(2000))
         fun mark(line: Int, drawn: String) = if (line == advised?.line) "*" else if (line in board.drawn) drawn else " "
         for (r in 0..grid.rows) {
             println((0 until grid.columns).joinToString("o", "o", "o") { mark(grid.layout.horizontal(it, r), "-") })

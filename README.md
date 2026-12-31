@@ -24,19 +24,33 @@ peut éviter la défaite.
   exprès deux carrés pour récupérer la suite.
 
 ### Mini golf
-- trouve la balle, le trou, les murs, les obstacles, les portails et les tapis fléchés ;
+- trouve la balle, le trou, les murs, l'eau, les obstacles, les portails et les tapis fléchés ;
+- reconnaît les sols (glace, herbe, rose, sable) : chacun freine la balle à sa façon ;
 - choisit le coup qui laisse le moins de coups à jouer, en comptant l'imprécision de la main ;
 - affiche la trajectoire et la force en % ;
 - le rond rose est l'endroit où amener la pointe de la flèche blanche du jeu : il devient vert
   quand la direction et la force sont bonnes ;
 - lit la force que Plato écrit derrière la balle, et filme chaque coup pour mesurer comment la
-  balle ralentit : la force conseillée se corrige dès le premier coup.
+  balle ralentit sur chaque sol, et à quelle vitesse elle passe par-dessus le trou : la force
+  conseillée se corrige dès le premier coup ;
+- le menu du bouton rond permet aussi de régler la force « un peu plus » ou « un peu moins ».
 
 Ce qui reste une supposition : la sortie d'un portail, la vitesse des tapis fléchés et la force du
 tout premier coup sur un type de sol.
 
+### Bankroll
+- lit l'argent, le patrimoine, les propriétaires, les pions, les loyers et les tours restants ;
+- avant de lancer : montre ce que chaque face du dé peut donner (acheter, loyer à payer...) ;
+- sur une ville libre : acheter ou passer, en jouant des milliers de fins de partie possibles. Elle
+  cherche à finir ses couleurs, à bloquer celles de l'autre et à garder de quoi payer les loyers ;
+- conseille aussi les constructions, les ventes, la prison et les enchères.
+
+Règles tirées des pages officielles de Plato. Ce qui reste une supposition : le loyer doublé quand
+on a toute la couleur, les loyers des propriétés publiques, les montants des cartes « ? » et la
+victoire au plus riche quand les tours sont finis. Les loyers lus à l'écran remplacent les supposés.
+
 ## Jouer tout seul
-Au Puissance 4 et aux petits carrés, l'appli peut aussi toucher l'écran à ta place. C'est coupé au
+Au Puissance 4, aux petits carrés et à Bankroll, l'appli peut aussi toucher l'écran à ta place. C'est coupé au
 départ ; l'interrupteur est dans l'appli et dans le menu du bouton rond.
 
 Android réserve ça à l'autorisation d'accessibilité, et Play Protect bloque les applis installées à
@@ -56,7 +70,8 @@ pourrait bloquer le compte.
 4. Lancer une partie, l'aide apparaît à ton tour.
 
 Bouton rond : gris = pas ton tour, orange = calcul en cours, vert = à toi de jouer. Le toucher
-ouvre un menu (jouer tout seul, recalculer, voir ce qui est détecté) ; on peut aussi le déplacer.
+ouvre un menu (jouer tout seul, force du golf, recalculer, voir ce qui est détecté) ; on peut aussi
+le déplacer.
 
 ## Code
 - `core/` : Kotlin pur, sans Android, testable sur de vraies captures.
@@ -65,9 +80,11 @@ ouvre un menu (jouer tout seul, recalculer, voir ce qui est détecté) ; on peut
   - `RollTrack`, `PowerModel` : ce que chaque coup apprend sur la force
   - `FourDetector`, `FourSolver`, `FourProof`, `FourLookAhead`, `FourBook` : Puissance 4
   - `BoxDetector`, `BoxSolver` : petits carrés
+  - `BankrollDetector`, `NumberReader`, `BankrollSolver`, `BankrollAdviser` : Bankroll
+  - `Brains`, `Budget` : calcul sur tous les cœurs du téléphone, en temps limité
 - `app/` : capture d'écran (`ScreenCapture`), affichage (`Overlay`, `OverlayView`), suivi de la
-  partie (`Watcher`), un fichier par jeu (`FourGame`, `BoxGame`, `GolfGame`), service
-  (`HelperService`), demandes à Plato Auto (`Hand`).
+  partie (`Watcher`), un fichier par jeu (`FourGame`, `BoxGame`, `GolfGame`, `BankrollGame`),
+  service (`HelperService`), demandes à Plato Auto (`Hand`).
 - `hand/` : Plato Auto, qui touche l'écran (`TouchService`) à la demande de Plato Helper
   (`OrderProvider`). Les deux se reconnaissent à leur signature.
 - `tools/four_book.py` : fabrique la table d'ouvertures `four_book.bin`.
@@ -78,5 +95,5 @@ ouvre un menu (jouer tout seul, recalculer, voir ce qui est détecté) ; on peut
 ./gradlew :hand:assembleRelease # Plato Auto, dans hand/build/outputs/apk/release/
 # rejouer des captures avec le code exact de l'appli :
 ./gradlew :core:test -Pplato.replay=golf.png -Pplato.out=/tmp/sortie
-./gradlew :core:test -Pplato.grids=puissance4.png
+./gradlew :core:test -Pplato.grids=puissance4.png,bankroll.png
 ```

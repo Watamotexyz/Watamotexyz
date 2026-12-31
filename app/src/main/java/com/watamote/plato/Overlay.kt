@@ -4,10 +4,12 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.PointF
+import android.graphics.RectF
 import android.hardware.input.InputManager
 import android.os.Build
 import android.os.SystemClock
 import android.util.TypedValue
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -23,7 +25,9 @@ class Overlay(
     onLongPress: () -> Unit,
     onScreenTap: (x: Float, y: Float) -> Unit,
     /** The menu was opened or closed. */
-    private val onMenu: (isOpen: Boolean) -> Unit
+    private val onMenu: (isOpen: Boolean) -> Unit,
+    /** Where the button is on the screen, now and every time it is moved. */
+    private val onButtonMoved: (RectF) -> Unit
 ) {
     private val windows = context.getSystemService(WindowManager::class.java)
     private val view = OverlayView(context)
@@ -53,10 +57,17 @@ class Overlay(
         }
         windows.addView(view, viewParams)
         windows.addView(bubble, bubbleParams)
+        onButtonMoved(buttonArea())
     }
 
     fun show(content: OverlayContent) {
         view.content = content
+    }
+
+    /** Calls [action] once everything that was changed so far has been drawn. */
+    fun whenShown(action: () -> Unit) {
+        val frames = Choreographer.getInstance()
+        frames.postFrameCallback { frames.postFrameCallback { action() } }
     }
 
     /** Touchable only while asking the user to point at something; otherwise the game gets the touches. */
@@ -118,9 +129,12 @@ class Overlay(
     }
 
     private fun isFree(p: PointF): Boolean {
-        val margin = dp(6)
-        return p.x < bubbleParams.x - margin || p.x > bubbleParams.x + bubbleParams.width + margin ||
-            p.y < bubbleParams.y - margin || p.y > bubbleParams.y + bubbleParams.height + margin
+        val margin = dp(6).toFloat()
+        return !buttonArea().apply { inset(-margin, -margin) }.contains(p.x, p.y)
+    }
+
+    private fun buttonArea() = with(bubbleParams) {
+        RectF(x.toFloat(), y.toFloat(), (x + width).toFloat(), (y + height).toFloat())
     }
 
     fun remove() {
@@ -129,7 +143,10 @@ class Overlay(
         windows.removeView(bubble)
     }
 
-    private fun moveBubble() = windows.updateViewLayout(bubble, bubbleParams)
+    private fun moveBubble() {
+        windows.updateViewLayout(bubble, bubbleParams)
+        onButtonMoved(buttonArea())
+    }
 
     private fun params(size: Int, flags: Int) = WindowManager.LayoutParams(
         size, size, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, flags, PixelFormat.TRANSLUCENT

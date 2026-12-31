@@ -22,10 +22,14 @@ class FourGrid(val left: Float, val top: Float, val width: Float, val height: Fl
 data class FourBoard(val mine: Long, val theirs: Long)
 
 object FourDetector {
-    /** Seven columns of six round openings, centered on the screen. */
-    fun findGrid(f: Frame): FourGrid? =
-        // The ring around the last piece can break one of these lines, never the three of them.
-        listOf(1, 3, 5).firstNotNullOfOrNull { flatPanel(f, (f.width * (0.0211f + 0.1370f * it)).toInt()) }
+    /**
+     * Seven columns of six round openings, centered on the screen.
+     * @param known where the grid was the last time: that is much faster to check
+     */
+    fun findGrid(f: Frame, known: FourGrid? = null): FourGrid? =
+        known?.takeIf { completeness(f, it) >= COMPLETE }
+            // The ring around the last piece can break one of these lines, never the three of them.
+            ?: listOf(1, 3, 5).firstNotNullOfOrNull { flatPanel(f, (f.width * (0.0211f + 0.1370f * it)).toInt()) }
             ?: roundOpenings(f)
 
     /**
@@ -68,16 +72,8 @@ object FourDetector {
         if (places <= 0) return null
 
         // How complete is the circle around each point on the axis of each column.
-        val edges = IntArray(f.height * FourSolver.COLUMNS)
-        for (i in 0 until DIRECTIONS) {
-            val dx = shape.cellRadius * cos(i * 2 * PI / DIRECTIONS).toFloat()
-            val dy = shape.cellRadius * sin(i * 2 * PI / DIRECTIONS).toFloat()
-            for (y in 0 until f.height) for (c in 0 until FourSolver.COLUMNS) {
-                val x = shape.center(c, 0).x
-                val inside = f.at((x + dx * 0.79f).toInt(), (y + 0.5f + dy * 0.79f).toInt())
-                val outside = f.at((x + dx * 1.07f).toInt(), (y + 0.5f + dy * 1.07f).toInt())
-                if (!inside.near(outside, 30)) edges[y * FourSolver.COLUMNS + c]++
-            }
+        val edges = IntArray(f.height * FourSolver.COLUMNS) {
+            roundness(f, shape.center(it % FourSolver.COLUMNS, 0).x, it / FourSolver.COLUMNS + 0.5f, shape.cellRadius)
         }
         val scores = IntArray(places) { top ->
             var sum = 0
@@ -88,10 +84,33 @@ object FourDetector {
             sum
         }
         val best = scores.max()
-        if (best < 0.8f * FourSolver.COLUMNS * FourSolver.ROWS * DIRECTIONS) return null
+        if (best < COMPLETE * FourSolver.COLUMNS * FourSolver.ROWS * DIRECTIONS) return null
         // A pixel or two up or down make no difference: take the middle.
         val top = scores.indices.filter { scores[it] >= best * 0.99f }.average().toFloat()
         return FourGrid(shape.left, top, shape.width, shape.height)
+    }
+
+    /** How much of the round openings can be seen there, from 0 to 1. */
+    private fun completeness(f: Frame, g: FourGrid): Float {
+        var sum = 0
+        for (c in 0 until FourSolver.COLUMNS) for (r in 0 until FourSolver.ROWS) {
+            val p = g.center(c, r)
+            sum += roundness(f, p.x, p.y.toInt() + 0.5f, g.cellRadius)
+        }
+        return sum / (FourSolver.COLUMNS * FourSolver.ROWS * DIRECTIONS).toFloat()
+    }
+
+    /** In how many [DIRECTIONS] the color changes at this distance from a point. */
+    private fun roundness(f: Frame, x: Float, y: Float, radius: Float): Int {
+        var edges = 0
+        for (i in 0 until DIRECTIONS) {
+            val dx = radius * COS[i]
+            val dy = radius * SIN[i]
+            val inside = f.at((x + dx * 0.79f).toInt(), (y + dy * 0.79f).toInt())
+            val outside = f.at((x + dx * 1.07f).toInt(), (y + dy * 1.07f).toInt())
+            if (!inside.near(outside, 30)) edges++
+        }
+        return edges
     }
 
     /**
@@ -138,8 +157,7 @@ object FourDetector {
         for (c in 0 until FourSolver.COLUMNS) for (r in 0 until FourSolver.ROWS) {
             val p = g.center(c, r)
             val white = (0 until DIRECTIONS).count {
-                val a = it * 2 * PI / DIRECTIONS
-                val color = f.at((p.x + g.cellRadius * 1.05f * cos(a)).toInt(), (p.y + g.cellRadius * 1.05f * sin(a)).toInt())
+                val color = f.at((p.x + g.cellRadius * 1.05f * COS[it]).toInt(), (p.y + g.cellRadius * 1.05f * SIN[it]).toInt())
                 minOf(color.red, color.green, color.blue) >= 225
             }
             if (white < DIRECTIONS * 7 / 8) continue
@@ -220,6 +238,10 @@ object FourDetector {
     }
 
     private const val DIRECTIONS = 16
+    private val COS = FloatArray(DIRECTIONS) { cos(it * 2 * PI / DIRECTIONS).toFloat() }
+    private val SIN = FloatArray(DIRECTIONS) { sin(it * 2 * PI / DIRECTIONS).toFloat() }
+    /** How much of the openings has to be seen for a grid. */
+    private const val COMPLETE = 0.8f
     /** Below this difference two looks are the same piece: 1 to 10 for real pieces, above 30 for the rest. */
     private const val SAME_PIECE = 20f
     private const val PIECE_RADIUS = 0.058f

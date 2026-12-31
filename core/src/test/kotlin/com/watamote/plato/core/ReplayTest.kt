@@ -38,10 +38,10 @@ class ReplayTest {
             println("turn=${turn != null} badge=${turn?.ballColor?.let { Integer.toHexString(it) }}")
             println("arena=${scene?.arena?.let { "${it.minX},${it.minY}..${it.maxX},${it.maxY}" }}")
             println("ball=${scene?.ball?.full(scale)} holes=${scene?.holes?.map { it.full(scale) }}")
-            println("portals=${scene?.portals?.map { it.full(scale) }} pushes=${scene?.pushes?.map { "%.0f".format(Math.toDegrees(kotlin.math.atan2(-it.y, it.x).toDouble())) }} ground=${scene?.ground}")
+            println("portals=${scene?.portals?.map { it.full(scale) }} pushes=${scene?.pushes?.map { "%.0f".format(Math.toDegrees(kotlin.math.atan2(-it.y, it.x).toDouble())) }} ground=${scene?.ball?.let { scene.groundAt(it) }}")
             println(
-                "plan: ${plan?.ending} bounces=${plan?.bounces} chance=${plan?.chance} reach=${plan?.reach} " +
-                    "force=${plan?.let { PowerModel().percentFor(scene!!.ground, it.reach) }?.roundToInt()}% " +
+                "plan: ${plan?.ending} bounces=${plan?.bounces} chance=${plan?.chance} " +
+                    "force=${plan?.percent?.roundToInt()}% " +
                     "path=${plan?.shot?.map { it.full(scale) }} uncertainFrom=${plan?.uncertainFrom}"
             )
             val aim = scene?.ball?.let { AimReader.read(frame, it) }

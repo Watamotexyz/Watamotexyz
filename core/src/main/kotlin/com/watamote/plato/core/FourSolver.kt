@@ -1,6 +1,7 @@
 package com.watamote.plato.core
 
 import java.util.concurrent.atomic.AtomicLong
+import java.util.stream.IntStream
 import kotlin.math.exp
 
 enum class Outlook { WIN, DRAW, LOSS, UNCLEAR }
@@ -26,22 +27,26 @@ class FourAdvice(
  *
  * Bit = column * 7 + row; the seventh bit of each column stays empty.
  * @param choiceMs time to choose between moves that are as good as each other
+ * @param proof what is already known, which several solvers can share
+ * @param isAlone uses only the thread that calls it
  */
-class FourSolver(private val choiceMs: Long = 1200) {
-    private val proof = FourProof()
+class FourSolver(
+    private val choiceMs: Long = 1200,
+    private val proof: FourProof = FourProof(),
+    private val isAlone: Boolean = false
+) {
     private val lookAhead = FourLookAhead(18)
     private val nodes = AtomicLong()
     private val habits = ThreadLocal.withInitial { FourLookAhead(12) }
 
     /**
-     * @param budgetMs time to take at most; knowing the best result for sure usually takes much less
+     * @param budget knowing the best result for sure usually takes much less
      * @return null when the grid is full or already won
      */
-    fun advise(mine: Long, theirs: Long, budgetMs: Long): FourAdvice? {
+    fun advise(mine: Long, theirs: Long, budget: Budget): FourAdvice? {
         val all = mine or theirs
         val possible = possible(all)
         if (possible == 0L || hasFour(mine) || hasFour(theirs)) return null
-        val deadline = System.nanoTime() + budgetMs * 1_000_000
         nodes.set(0)
 
         val threats = winningCells(theirs, all) and possible
@@ -61,12 +66,12 @@ class FourSolver(private val choiceMs: Long = 1200) {
         if (winning != 0L) return advice(java.lang.Long.lowestOneBit(winning), Outlook.WIN, 1)
 
         val moves = moves(if (threats != 0L) threats else possible)
-        val outcomes = outcomes(moves.map { mine or it to (all or it) }, deadline)
+        val outcomes = outcomes(moves.map { mine or it to (all or it) }, budget)
         val unknown = outcomes.any { it == null }
         val best = outcomes.filterNotNull().maxOrNull()
         return when {
             best == 1 -> {
-                val (move, movesToWin) = quickest(theirs, all, moves.filterIndexed { i, _ -> outcomes[i] == 1 }, deadline)
+                val (move, movesToWin) = quickest(theirs, all, moves.filterIndexed { i, _ -> outcomes[i] == 1 }, budget)
                 advice(move, Outlook.WIN, movesToWin)
             }
             unknown -> {
@@ -75,7 +80,7 @@ class FourSolver(private val choiceMs: Long = 1200) {
             }
             else -> {
                 val equal = moves.filterIndexed { i, _ -> outcomes[i] == best }
-                advice(trickiest(mine, all, equal, deadline), if (best == 0) Outlook.DRAW else Outlook.LOSS)
+                advice(trickiest(mine, all, equal, budget), if (best == 0) Outlook.DRAW else Outlook.LOSS)
             }
         }
     }
@@ -87,14 +92,14 @@ class FourSolver(private val choiceMs: Long = 1200) {
      * when there was not enough time.
      * @param positions pieces of that player, and all the pieces
      */
-    private fun outcomes(positions: List<Pair<Long, Long>>, deadline: Long): List<Int?> {
+    private fun outcomes(positions: List<Pair<Long, Long>>, budget: Budget): List<Int?> {
         val found = arrayOfNulls<Int>(positions.size)
-        java.util.stream.IntStream.range(0, positions.size).parallel().forEach { i ->
+        forEach(positions.size) { i ->
             val (just, all) = positions[i]
-            val search = proof.Search(deadline)
+            val search = proof.Search(budget)
             try {
                 found[i] = if (hasFour(just)) 1 else -search.outcome(just xor all, all)
-            } catch (e: FourProof.OutOfTime) {
+            } catch (e: OutOfTime) {
                 // stays unknown
             }
             nodes.addAndGet(search.nodes)
@@ -102,10 +107,14 @@ class FourSolver(private val choiceMs: Long = 1200) {
         return found.toList()
     }
 
+    private fun forEach(count: Int, action: (Int) -> Unit) {
+        if (isAlone) repeat(count, action) else IntStream.range(0, count).parallel().forEach(action)
+    }
+
     /** Among moves that all win: the one that wins first, and in how many moves if that was seen. */
-    private fun quickest(theirs: Long, all: Long, winners: List<Long>, deadline: Long): Pair<Long, Int> {
+    private fun quickest(theirs: Long, all: Long, winners: List<Long>, budget: Budget): Pair<Long, Int> {
         val stones = java.lang.Long.bitCount(all)
-        lookAhead.deadline = minOf(deadline, System.nanoTime() + choiceMs * 1_000_000 / 3)
+        lookAhead.budget = budget.part(choiceMs / 3)
         var ranking = winners
         try {
             for (depth in 2..CELLS - stones step 2) {
@@ -114,7 +123,7 @@ class FourSolver(private val choiceMs: Long = 1200) {
                 val score = scores.getValue(ranking[0])
                 if (score >= FourLookAhead.SEEN) return ranking[0] to (FourLookAhead.WIN - score - stones + 1) / 2
             }
-        } catch (e: FourProof.OutOfTime) {
+        } catch (e: OutOfTime) {
             // the best so far will do
         }
         return ranking[0] to 0
@@ -126,16 +135,16 @@ class FourSolver(private val choiceMs: Long = 1200) {
      * Among moves with the same result, the one that brings the most against a person: they do not
      * see everything, and play what looks good.
      */
-    private fun trickiest(mine: Long, all: Long, moves: List<Long>, deadline: Long): Long {
+    private fun trickiest(mine: Long, all: Long, moves: List<Long>, budget: Budget): Long {
         if (moves.size == 1) return moves[0]
-        val stop = minOf(deadline, System.nanoTime() + choiceMs * 1_000_000)
+        val choice = budget.part(choiceMs)
         var best = moves[0]
         for (depth in 0..MAX_TRICKS) {
             val chances = arrayOfNulls<Float>(moves.size)
-            java.util.stream.IntStream.range(0, moves.size).parallel().forEach { i ->
+            forEach(moves.size) { i ->
                 try {
-                    chances[i] = Tricks(stop).after(mine or moves[i], all or moves[i], depth)
-                } catch (e: FourProof.OutOfTime) {
+                    chances[i] = Tricks(choice).after(mine or moves[i], all or moves[i], depth)
+                } catch (e: OutOfTime) {
                     // stays unknown
                 }
             }
@@ -146,8 +155,8 @@ class FourSolver(private val choiceMs: Long = 1200) {
     }
 
     /** What to expect from a person: 1 when they will surely let us win, 0 when they will surely win. */
-    private inner class Tricks(private val deadline: Long) {
-        private val search = proof.Search(deadline)
+    private inner class Tricks(budget: Budget) {
+        private val search = proof.Search(budget)
         private val look = habits.get()
 
         /** After our move; they are to play. */

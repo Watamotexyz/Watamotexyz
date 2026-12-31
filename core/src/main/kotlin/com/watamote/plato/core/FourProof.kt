@@ -6,16 +6,12 @@ package com.watamote.plato.core
  *
  * Bits are laid out like in [FourSolver].
  */
-internal class FourProof(tableBits: Int = 20) {
+class FourProof(tableBits: Int = 20) {
     private val shift = 64 - tableBits
     /** The position, then the best and the worst result known for it, and the column to look at first. */
     private val table = LongArray(1 shl tableBits)
 
-    /** Thrown when the time is over. */
-    class OutOfTime : RuntimeException(null, null, false, false)
-
-    /** @param deadline as in [System.nanoTime] */
-    inner class Search(private val deadline: Long) {
+    inner class Search(private val budget: Budget) {
         private val moves = LongArray((CELLS + 1) * FourSolver.COLUMNS)
         private val values = IntArray((CELLS + 1) * FourSolver.COLUMNS)
         var nodes = 0L
@@ -29,7 +25,7 @@ internal class FourProof(tableBits: Int = 20) {
 
         /** Can the player to move get at least [goal]: 1 to win, 0 to draw? */
         private fun reaches(me: Long, all: Long, stones: Int, goal: Int): Boolean {
-            if (++nodes and 1023L == 0L && System.nanoTime() > deadline) throw OutOfTime()
+            if (++nodes and 1023L == 0L) budget.check()
             val possible = FourSolver.possible(all)
             if (possible == 0L) return goal == 0
             val other = me xor all

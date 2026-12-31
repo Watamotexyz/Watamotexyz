@@ -21,7 +21,7 @@ class FourSolverTest {
                 if (ch == 'o') theirs = theirs or FourSolver.bit(c, r)
             }
         }
-        return solver.advise(mine, theirs, budgetMs)
+        return solver.advise(mine, theirs, Budget.ofMillis(budgetMs))
     }
 
     @Test
@@ -125,11 +125,11 @@ class FourSolverTest {
                 val found = when {
                     column(board, c) == 0L -> null
                     FourSolver.hasFour(after.second) -> 1
-                    else -> -proof.Search(Long.MAX_VALUE).outcome(after.first, after.first or after.second)
+                    else -> -proof.Search(Budget.ofMillis(60_000)).outcome(after.first, after.first or after.second)
                 }
                 assertEquals("$moves then $c", exact[c], found)
             }
-            val advice = quick.advise(board.first, board.second, 60_000)!!
+            val advice = quick.advise(board.first, board.second, Budget.ofMillis(60_000))!!
             val best = exact.filterNotNull().max()
             assertEquals("$moves: ${advice.column}", best, exact[advice.column])
             assertEquals(moves, listOf(Outlook.LOSS, Outlook.DRAW, Outlook.WIN)[best + 1], advice.outlook)
@@ -142,7 +142,7 @@ class FourSolverTest {
         var ours = helperStarts
         while (true) {
             if (FourSolver.possible(board.first or board.second) == 0L) return 0
-            board = board.play(if (ours) quick.advise(board.first, board.second, 60_000)!!.column else opponent(board))
+            board = board.play(if (ours) quick.advise(board.first, board.second, Budget.ofMillis(60_000))!!.column else opponent(board))
             if (FourSolver.hasFour(board.second)) return if (ours) 1 else -1
             ours = !ours
         }
@@ -160,7 +160,7 @@ class FourSolverTest {
                 val outcomes = legal(board).associateWith { c ->
                     val after = board.play(c)
                     if (FourSolver.hasFour(after.second)) 1
-                    else -proof.Search(Long.MAX_VALUE).outcome(after.first, after.first or after.second)
+                    else -proof.Search(Budget.ofMillis(60_000)).outcome(after.first, after.first or after.second)
                 }
                 outcomes.filterValues { it == outcomes.values.max() }.keys.random(random)
             }

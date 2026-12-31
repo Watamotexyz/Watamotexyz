@@ -42,24 +42,34 @@ internal object Palette {
         c.red in 150..240 && c.green in 85..165 && c.blue <= 95 &&
             c.red - c.green in 48..110 && c.green - c.blue >= 38
 
-    private val floor = arrayOf(
-        intArrayOf(196, 227, 245), // ice
-        intArrayOf(133, 184, 21),  // grass
-        intArrayOf(107, 146, 17),  // arrow zone and light checker
-        intArrayOf(88, 120, 8),    // checker and wall shadow on grass
-        intArrayOf(72, 96, 8),     // dark checker
-        intArrayOf(128, 148, 159), // wall shadow on ice
-        intArrayOf(238, 181, 196), // pink strip
-        intArrayOf(243, 214, 223), // marks on the pink strip
-        intArrayOf(186, 202, 140), // arrow glyph
-        intArrayOf(106, 123, 131), // start zone on ice
-        intArrayOf(157, 184, 196), // start zone on ice, light squares
+    private class Floor(val ground: Ground, val color: Int)
+
+    private val floors = arrayOf(
+        Floor(Ground.ICE, argb(196, 227, 245)),
+        Floor(Ground.ICE, argb(128, 148, 159)), // shadow of a wall
+        Floor(Ground.ICE, argb(106, 123, 131)), // start zone
+        Floor(Ground.ICE, argb(157, 184, 196)), // light squares of the start zone
+        Floor(Ground.GRASS, argb(133, 184, 21)),
+        Floor(Ground.GRASS, argb(107, 146, 17)), // arrow zone and light squares of the start zone
+        Floor(Ground.GRASS, argb(88, 120, 8)), // start zone and shadow of a wall
+        Floor(Ground.GRASS, argb(72, 96, 8)), // dark squares of the start zone
+        Floor(Ground.GRASS, argb(186, 202, 140)), // arrow
+        Floor(Ground.PINK, argb(238, 181, 196)),
+        Floor(Ground.PINK, argb(243, 214, 223)), // marks
+        Floor(Ground.PINK, argb(155, 117, 128)), // shadow of a wall
+        Floor(Ground.PINK, argb(160, 142, 146)), // shadow on the marks
     )
 
-    /** White is never solid: snow marks, the game's aiming arrow, start zone outline. */
-    fun isFloor(c: Int): Boolean =
-        minOf(c.red, c.green, c.blue) >= 228 || floor.any { c.near(it[0], it[1], it[2], 36) }
-    fun isWater(c: Int): Boolean = c.near(29, 165, 251, 60)
+    /** The ground that has this color; null for white, which is on every kind, and for anything else. */
+    fun groundOf(c: Int): Ground? = floors.firstOrNull { c.near(it.color, 36) }?.ground
+    /** Never solid: snow marks, foam, the game's aiming arrow, the outline of the start zone. */
+    fun isWhite(c: Int): Boolean = minOf(c.red, c.green, c.blue) >= 228
+    fun isFloor(c: Int): Boolean = isWhite(c) || groundOf(c) != null
+    /** The river, its lighter waves, and the shadow of a wall on it. */
+    fun isWater(c: Int): Boolean = c.near(29, 165, 251, 60) || c.near(107, 204, 255, 50) || c.near(63, 191, 255, 30) ||
+        c.near(19, 108, 164, 40)
+    /** Light, between yellow and orange. */
+    fun isSand(c: Int): Boolean = hue(c) in 28f..58f && saturation(c) in 0.15f..0.65f && brightness(c) > 0.7f
     fun isArrowGround(c: Int): Boolean = c.near(107, 146, 17, 30)
     fun isArrowGlyph(c: Int): Boolean = c.near(186, 202, 140, 45)
     fun isTurnPill(c: Int): Boolean = c.near(16, 128, 232, 50)

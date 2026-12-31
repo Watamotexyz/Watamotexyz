@@ -6,11 +6,11 @@
     <string name="open_plato">Ouvrir Plato</string>
     <string name="permission_overlay">Autoriser l\'affichage par-dessus les autres apps</string>
     <string name="permission_notif">Autoriser les notifications</string>
-    <string name="status_idle">Appuie sur Démarrer puis ouvre ta partie dans Plato\u00A0: Puissance 4, petits carrés ou mini golf. L\'aide apparaît toute seule à ton tour.</string>
+    <string name="status_idle">Appuie sur Démarrer puis ouvre ta partie dans Plato\u00A0: Puissance 4, petits carrés, mini golf ou Bankroll. L\'aide apparaît toute seule à ton tour.</string>
     <string name="status_running">Actif. Retourne dans Plato, l\'aide apparaît à ton tour.\n\nBouton rond\u00A0: gris = pas ton tour, orange = je réfléchis, vert = à toi de jouer. Touche-le pour ouvrir le menu.</string>
     <string name="alone">Jouer tout seul</string>
     <string name="alone_off">Désactivé\u00A0: je montre quoi jouer, c\'est toi qui joues.</string>
-    <string name="alone_ready">Prêt\u00A0: à ton tour, je joue à ta place au Puissance 4 et aux petits carrés. Pour arrêter pendant la partie, touche le bouton rond.\n\nÀ garder pour les parties entre amis\u00A0: contre de vrais joueurs, c\'est de la triche et Plato pourrait bloquer ton compte.</string>
+    <string name="alone_ready">Prêt\u00A0: à ton tour, je joue à ta place au Puissance 4, aux petits carrés et à Bankroll. Pour arrêter pendant la partie, touche le bouton rond.\n\nÀ garder pour les parties entre amis\u00A0: contre de vrais joueurs, c\'est de la triche et Plato pourrait bloquer ton compte.</string>
     <string name="alone_missing">Il manque la petite appli «\u00A0Plato Auto\u00A0». Touche ici.</string>
     <string name="alone_not_allowed">Il manque ton autorisation dans «\u00A0Plato Auto\u00A0». Touche ici.</string>
     <string name="hand_title">Il manque «\u00A0Plato Auto\u00A0»</string>

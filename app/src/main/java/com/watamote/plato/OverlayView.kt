@@ -21,6 +21,7 @@ import kotlin.math.sin
 /** What the full-screen layer draws. All coordinates are screen pixels. */
 class OverlayContent(
     val title: String? = null,
+    /** One line or several. */
     val subtitle: String? = null,
     /** Middle of the text panel. */
     val textY: Float = 0f,
@@ -31,6 +32,7 @@ class OverlayContent(
     val golf: GolfDrawing? = null,
     val four: FourDrawing? = null,
     val box: BoxDrawing? = null,
+    val bank: BankDrawing? = null,
     val debug: Bitmap? = null,
     val debugScale: Float = 1f,
     /** Small lines at the bottom, to check what was measured. */
@@ -73,6 +75,23 @@ class BoxDrawing(
     /** Lines as they were recognized, to check them. */
     val known: List<Pair<PointF, PointF>> = emptyList()
 )
+
+/** Bankroll. */
+class BankDrawing(
+    /** The one to press. */
+    val button: RectF?,
+    /** The one to touch before that. */
+    val square: RectF?,
+    /** What each number of the die brings. */
+    val landings: List<Landing>,
+    /** The free place to write that. */
+    val middle: RectF
+) {
+    enum class Mood { GOOD, CALM, BAD }
+
+    /** @param at the edge of the square where it leads */
+    class Landing(val at: PointF, val die: Int, val name: String, val text: String, val mood: Mood)
+}
 
 class OverlayView(context: Context) : View(context) {
 
@@ -123,6 +142,8 @@ class OverlayView(context: Context) : View(context) {
     private val panel = fill(Color.argb(195, 0, 0, 0))
     private val title = text(20f).apply { isFakeBoldText = true }
     private val subtitle = text(13f).apply { color = Color.rgb(225, 225, 225) }
+    private val label = text(13f).apply { isFakeBoldText = true }
+    private val cell = text(13f).apply { textAlign = Paint.Align.LEFT }
 
     override fun onDraw(canvas: Canvas) {
         // The window may start below the status bar: everything is given in screen coordinates.
@@ -142,8 +163,9 @@ class OverlayView(context: Context) : View(context) {
         c.golf?.let { drawGolf(canvas, it) }
         c.four?.let { drawFour(canvas, it) }
         c.box?.let { drawBox(canvas, it) }
+        c.bank?.let { drawBank(canvas, it) }
         for ((i, note) in c.notes.asReversed().withIndex()) {
-            drawNote(canvas, centerX, location[1] + height - sp(70f + 20f * i), note)
+            drawNote(canvas, centerX, location[1] + height - sp(70f + 15f * i), note)
         }
         c.title?.let { drawText(canvas, centerX, c.textY, it, c.subtitle, c.good) }
     }
@@ -227,19 +249,75 @@ class OverlayView(context: Context) : View(context) {
         canvas.drawRoundRect(around, r, r, link)
     }
 
+    private fun drawBank(canvas: Canvas, b: BankDrawing) {
+        if (b.landings.isNotEmpty()) drawLandings(canvas, b)
+        for ((area, margin) in listOf(b.button to sp(5f), b.square to -sp(2f))) if (area != null) {
+            val around = RectF(area).apply { inset(-margin, -margin) }
+            linkShadow.strokeWidth = sp(7f)
+            link.strokeWidth = sp(4f)
+            canvas.drawRoundRect(around, sp(6f), sp(6f), linkShadow)
+            canvas.drawRoundRect(around, sp(6f), sp(6f), link)
+        }
+    }
+
+    /** The numbers of the die where they lead, and what happens there in a table. */
+    private fun drawLandings(canvas: Canvas, b: BankDrawing) {
+        fun number(l: BankDrawing.Landing, x: Float, y: Float) {
+            canvas.drawCircle(x, y, sp(10f), pathShadow.apply { style = Paint.Style.FILL })
+            pathShadow.style = Paint.Style.STROKE
+            canvas.drawCircle(x, y, sp(8.5f), fill(when (l.mood) {
+                BankDrawing.Mood.GOOD -> Color.rgb(0, 150, 65)
+                BankDrawing.Mood.CALM -> Color.rgb(100, 100, 100)
+                BankDrawing.Mood.BAD -> Color.rgb(215, 40, 30)
+            }))
+            canvas.drawText("${l.die}", x, y + sp(4.5f), label)
+        }
+        for (l in b.landings) number(l, l.at.x, l.at.y)
+
+        val names = b.landings.maxOf { label.measureText(it.name) }
+        val half = (sp(56f) + names + b.landings.maxOf { cell.measureText(it.text) }) / 2
+        val row = sp(24f)
+        val height = (row * b.landings.size + sp(36f)) / 2
+        val x = b.middle.centerX()
+        val y = b.middle.centerY()
+        canvas.save()
+        val fit = minOf(1f, b.middle.width() / 2 / half, b.middle.height() / 2 / height)
+        canvas.scale(fit, fit, x, y)
+        canvas.drawRoundRect(x - half, y - height, x + half, y + height, sp(12f), sp(12f), panel)
+        canvas.drawText("Si le dé fait…", x, y - height + sp(20f), label)
+        for ((i, l) in b.landings.withIndex()) {
+            val middle = y - height + sp(30f) + row * (i + 0.5f)
+            number(l, x - half + sp(20f), middle)
+            canvas.drawText(l.name, x - half + sp(36f) + label.measureText(l.name) / 2, middle + sp(4.5f), label)
+            canvas.drawText(l.text, x - half + sp(46f) + names, middle + sp(4.5f), cell)
+        }
+        canvas.restore()
+    }
+
     private fun drawNote(canvas: Canvas, x: Float, y: Float, note: String) {
         val half = subtitle.measureText(note) / 2 + sp(8f)
+        val fit = minOf(0.75f, width / 2f / half)
+        canvas.save()
+        canvas.scale(fit, fit, x, y)
         canvas.drawRect(x - half, y - sp(14f), x + half, y + sp(6f), panel)
         canvas.drawText(note, x, y, subtitle)
+        canvas.restore()
     }
 
     private fun drawText(canvas: Canvas, x: Float, y: Float, line: String, detail: String?, good: Boolean) {
         title.color = if (good) Color.rgb(90, 255, 120) else Color.WHITE
-        val half = maxOf(title.measureText(line), detail?.let { subtitle.measureText(it) } ?: 0f) / 2 + sp(14f)
-        val height = if (detail == null) sp(18f) else sp(28f)
+        val details = detail.orEmpty().split('\n').filter { it.isNotEmpty() }
+        val half = maxOf(title.measureText(line), details.maxOfOrNull { subtitle.measureText(it) } ?: 0f) / 2 + sp(14f)
+        val height = sp(18f) + details.size * sp(9.5f)
+        canvas.save()
+        // Large letters chosen in the settings of the phone.
+        val fit = minOf(1f, width / 2f / half)
+        canvas.scale(fit, fit, x, y)
         canvas.drawRoundRect(x - half, y - height, x + half, y + height, sp(12f), sp(12f), panel)
-        canvas.drawText(line, x, if (detail == null) y + sp(7f) else y - sp(3f), title)
-        if (detail != null) canvas.drawText(detail, x, y + sp(16f), subtitle)
+        val top = y - details.size * sp(9.5f)
+        canvas.drawText(line, x, top + sp(7f), title)
+        for ((i, text) in details.withIndex()) canvas.drawText(text, x, top + sp(25.5f + 18f * i), subtitle)
+        canvas.restore()
     }
 
     private fun pathOf(points: List<PointF>) = Path().apply {

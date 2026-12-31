@@ -17,11 +17,8 @@ class Plan(
     val shot: List<Pt>,
     val ending: Ending,
     val bounces: Int,
-    /**
-     * How far the ball must be able to roll on open ground, in frame pixels: more than up to a hole,
-     * and even more when it loses speed on walls.
-     */
-    val reach: Float,
+    /** Strength to play, in percent: more than just enough to get to a hole. */
+    val percent: Float,
     /** Chance that a normally steady hand gets this result. */
     val chance: Float,
     /** First leg of [shot] that relies on a guess (arrow carpet), or -1. */
@@ -32,24 +29,29 @@ class Plan(
     val next: List<Pt>
 )
 
+/** A shot that sent the ball into the water: it came back to where it was. */
+class Failure(val angle: Float, val percent: Float)
+
 /**
  * Picks the shot that leaves the fewest strokes to play, counting on a human aim: every shot is
  * judged together with its slightly missed versions.
  *
- * Rebounds are perfect mirrors, as measured on real shots. Arrow carpets are treadmills: they move
- * the ball along while it rolls over them, and carry it off when it stops there. Where a portal
- * comes out is a guess.
+ * All speeds are told as the strength of the shot that starts with them, in percent. Each ground slows
+ * the ball down in its own way. Rebounds are perfect mirrors, as measured on real shots. Arrow carpets
+ * are treadmills: they move the ball along while it rolls over them, and carry it off when it stops
+ * there. Where a portal comes out is a guess.
  */
 object ShotPlanner {
-    fun plan(scene: Scene, power: PowerModel = PowerModel()): Plan? {
+    /** @param failures shots already tried from here: something about them is not as expected */
+    fun plan(scene: Scene, power: PowerModel = PowerModel(), failures: List<Failure> = emptyList()): Plan? {
         val ball = scene.ball ?: return null
         if (scene.holes.isEmpty()) return null
-        val course = Course(scene, ball, Pace(power, scene.ground), power.belt, power.beltDoubt)
+        val course = Course(scene, ball, Pace(power, scene), power.belt, power.beltDoubt)
         course.study()
-        val first = course.best(ball, FINE) ?: return null
+        val first = course.best(ball, FINE, failures) ?: return null
         val after = first.landing?.let { course.best(it, COARSE) }
         return Plan(
-            shot = first.points, ending = first.ending, bounces = first.bounces, reach = first.reach,
+            shot = first.points, ending = first.ending, bounces = first.bounces, percent = first.percent,
             chance = first.chance, uncertainFrom = first.uncertainFrom,
             exit = if (first.ending == Ending.PORTAL) first.landing else null,
             next = after?.points.orEmpty()
@@ -58,9 +60,14 @@ object ShotPlanner {
 
     /**
      * @param rolled distance rolled at each point
-     * @param bounces distances rolled at each rebound
+     * @param changes distances rolled at each rebound and at each new ground, from the start on
+     * @param grounds the new ground at each of [changes], or null for a rebound
+     * @param hole what the way leads to in the end, if it is a hole
+     * @param length how long the way is
      */
-    class Trail(val rolled: FloatArray, val bounces: FloatArray)
+    class Trail(
+        val rolled: FloatArray, val changes: FloatArray, val grounds: List<Ground?>, val hole: Pt?, val length: Float
+    )
 
     /**
      * Places the points where the ball was seen on the path of a shot aimed at about [angle]. Stops
@@ -68,7 +75,7 @@ object ShotPlanner {
      */
     fun trail(scene: Scene, angle: Float, points: List<Pt>, power: PowerModel = PowerModel()): Trail? {
         val ball = scene.ball ?: return null
-        val course = Course(scene, ball, Pace(power, scene.ground))
+        val course = Course(scene, ball, Pace(power, scene))
         val path = Path()
         var best: Trail? = null
         var bestScore = 0f
@@ -90,7 +97,7 @@ object ShotPlanner {
                     }
                 }
                 // Each rebound can shift the rest of the way a little.
-                if (miss > 4f * (1 + path.legAt(at)) || at > end) break
+                if (miss > 4f * (1 + path.turns[path.legAt(at)]) || at > end) break
                 rolled.add(maxOf(at, from))
                 away += miss
             }
@@ -98,7 +105,11 @@ object ShotPlanner {
             val score = rolled.size - 0.5f * away / rolled.size - 0.02f * abs(i)
             if (score > bestScore) {
                 bestScore = score
-                best = Trail(rolled.toFloatArray(), FloatArray(path.bounces) { path.at[it + 1] })
+                best = Trail(
+                    rolled.toFloatArray(), path.at.copyOf(path.legs),
+                    (0 until path.legs).map { if (path.isRebound(it)) null else Ground.values()[path.grounds[it].toInt()] },
+                    if (path.end == End.HOLE && path.carpetAt < 0f) scene.holes[path.target] else null, path.length
+                )
             }
         }
         return best
@@ -108,12 +119,11 @@ object ShotPlanner {
     fun belt(scene: Scene, angle: Float, percent: Float, rest: Pt, power: PowerModel): Float? {
         val ball = scene.ball ?: return null
         val path = Path()
-        val reach = power.reach(scene.ground, percent)
-        val course = Course(scene, ball, Pace(power, scene.ground))
+        val course = Course(scene, ball, Pace(power, scene))
         var best = 14f
         var found: Float? = null
         for (belt in floatArrayOf(1.4f, 2f, 3f, 4.5f, 7f, 10.5f, 16f, 24f, 35f)) {
-            course.play(ball.x, ball.y, angle, reach, path, belt)
+            course.play(ball.x, ball.y, angle, percent, path, belt)
             if (path.carpetAt < 0f || path.end != End.SPENT) continue
             val miss = hypot(path.x[path.legs] - rest.x, path.y[path.legs] - rest.y)
             if (miss < best) {
@@ -124,45 +134,77 @@ object ShotPlanner {
         return found
     }
 
-    /** What a [PowerModel] says about one ground, as tables: the planner asks millions of times. */
-    private class Pace(power: PowerModel, ground: Ground) {
-        private val distances = FloatArray(201) { if (it == 0) 0f else power.reach(ground, it / 2f) }
-        val range = distances[200]
-        private val rebound = power.rebound
-        private val percents = FloatArray(range.toInt() + 2)
-        private val doubts = FloatArray(101) { power.doubt(ground, it.coerceAtLeast(1).toFloat()) }
+    /** What a [PowerModel] says about the grounds of a course, as tables: the planner asks millions of times. */
+    private class Pace(power: PowerModel, scene: Scene) {
+        private class Table(power: PowerModel, ground: Ground) {
+            /** Distance rolled from every speed, by half percents. */
+            val distances = FloatArray(201) { if (it == 0) 0f else power.reach(ground, it / 2f) }
+            /** The speed that is enough for every distance, by pixels. */
+            val speeds = FloatArray(distances[200].toInt() + 2)
 
-        init {
-            var i = 0
-            for (d in percents.indices) {
-                while (i < 199 && distances[i + 1] < d) i++
-                val span = (distances[i + 1] - distances[i]).coerceAtLeast(1e-3f)
-                percents[d] = ((i + ((d - distances[i]) / span).coerceIn(0f, 1f)) / 2f).coerceAtLeast(0.2f)
+            init {
+                var i = 0
+                for (d in speeds.indices) {
+                    while (i < 199 && distances[i + 1] < d) i++
+                    val span = (distances[i + 1] - distances[i]).coerceAtLeast(1e-3f)
+                    speeds[d] = (i + ((d - distances[i]) / span).coerceIn(0f, 1f)) / 2f
+                }
             }
         }
 
-        /** The speed of a ball that can still roll [distance], as the strength that gives that speed. */
-        fun speed(distance: Float): Float {
-            val i = distance.toInt().coerceIn(0, percents.size - 2)
-            return percents[i] + (percents[i + 1] - percents[i]) * (distance - i).coerceIn(0f, 1f)
+        private val tables = arrayOfNulls<Table>(Ground.values().size)
+        /** How much less is known about each ground than about the one under the ball. */
+        private val strange = FloatArray(tables.size)
+        private val doubts: FloatArray
+        val rebound = power.rebound
+        /** How far a ball can go at all. */
+        val longest: Float
+
+        init {
+            val own = scene.ball?.let { scene.groundAt(it) } ?: Ground.OTHER
+            val present = BooleanArray(tables.size)
+            for (ground in scene.grounds) present[ground.toInt()] = true
+            present[own.ordinal] = true
+            doubts = FloatArray(101) { power.doubt(own, it.coerceAtLeast(1).toFloat()) }
+            for (ground in Ground.values()) if (present[ground.ordinal]) {
+                tables[ground.ordinal] = Table(power, ground)
+                strange[ground.ordinal] = (power.modelDoubt(ground) - power.modelDoubt(own)).coerceAtLeast(0f)
+            }
+            longest = tables.maxOf { it?.distances?.last() ?: 0f }
         }
 
-        private fun distance(percent: Float): Float {
-            val i = (percent * 2).toInt().coerceIn(0, 199)
-            return distances[i] + (distances[i + 1] - distances[i]) * (percent * 2 - i).coerceIn(0f, 1f)
+        /** The speed of a ball that can still roll [distance]. */
+        fun speed(ground: Byte, distance: Float): Float {
+            val speeds = tables[ground.toInt()]!!.speeds
+            val i = distance.toInt().coerceIn(0, speeds.size - 2)
+            return speeds[i] + (speeds[i + 1] - speeds[i]) * (distance - i).coerceIn(0f, 1f)
         }
 
-        /** What a ball that could still roll [rest] can roll once it bounced. */
-        fun afterRebound(rest: Float) = if (rebound > 0.99f) rest else distance(rebound * speed(rest))
+        /** How far a ball rolls at that speed if the ground stays the same. */
+        fun distance(ground: Byte, speed: Float): Float {
+            val distances = tables[ground.toInt()]!!.distances
+            val i = (speed * 2).toInt().coerceIn(0, 199)
+            return distances[i] + (distances[i + 1] - distances[i]) * (speed * 2 - i).coerceIn(0f, 1f)
+        }
 
-        fun doubt(distance: Float) = doubts[speed(distance).toInt().coerceIn(1, 100)]
+        fun doubt(percent: Float) = doubts[percent.toInt().coerceIn(1, 100)]
+
+        fun strange(ground: Byte) = strange[ground.toInt()]
+
+        private val misses = FloatArray(102) { power.missesHole(it.toFloat()) }
+
+        /** Chance that a ball goes over a hole at that speed without falling in. */
+        fun missesHole(speed: Float): Float {
+            val i = speed.toInt().coerceIn(0, 100)
+            return misses[i] + (misses[i + 1] - misses[i]) * (speed - i).coerceIn(0f, 1f)
+        }
     }
 
     private class Candidate(
         val points: List<Pt>,
         val ending: Ending,
         val bounces: Int,
-        val reach: Float,
+        val percent: Float,
         val chance: Float,
         val uncertainFrom: Int,
         /** Where the next shot is played from; null once in the hole. */
@@ -171,11 +213,14 @@ object ShotPlanner {
 
     private enum class End { HOLE, PORTAL, SOFT, WATER, SPENT }
 
-    /** One rolled path, reused to avoid allocations. */
+    /** One rolled path, reused to avoid allocations. A new leg starts at every rebound, and on every new ground. */
     private class Path {
         var x = FloatArray(8)
         var y = FloatArray(8)
         var at = FloatArray(8)
+        /** What each leg is on, by the number of the [Ground], and how many rebounds there were before it. */
+        var grounds = ByteArray(8)
+        var turns = IntArray(8)
         var legs = 0
         var bounces = 0
         var end = End.SPENT
@@ -187,14 +232,20 @@ object ShotPlanner {
         var carried = 0f
         /** Rolled distance when first hitting the corner of a wall, or -1. */
         var cornerAt = -1f
-        /** How far the ball could still roll when it got to the end. */
-        var rest = 0f
+        /** Speed of the ball when it got to the end. */
+        var speed = 0f
+        /** Distance rolled on grounds that are less known, counted as much as they are. */
+        var strange = 0f
+        /** What [Course.after] adds for small errors that add up on the way. */
+        var fuss = 0f
         val length get() = at[legs]
 
-        fun start(px: Float, py: Float) {
+        fun start(px: Float, py: Float, ground: Byte) {
             x[0] = px
             y[0] = py
             at[0] = 0f
+            grounds[0] = ground
+            turns[0] = 0
             legs = 0
             bounces = 0
             target = -1
@@ -202,20 +253,29 @@ object ShotPlanner {
             carpetLength = 0f
             carried = 0f
             cornerAt = -1f
-            rest = 0f
+            speed = 0f
+            strange = 0f
         }
 
-        fun add(px: Float, py: Float, distance: Float) {
+        /** Ends a leg; the next one has [ground] under it, after as many rebounds as [bounces]. */
+        fun add(px: Float, py: Float, distance: Float, ground: Byte = grounds[legs]) {
             legs++
             if (legs == x.size) {
                 x = x.copyOf(legs * 2)
                 y = y.copyOf(legs * 2)
                 at = at.copyOf(legs * 2)
+                grounds = grounds.copyOf(legs * 2)
+                turns = turns.copyOf(legs * 2)
             }
             x[legs] = px
             y[legs] = py
             at[legs] = distance
+            grounds[legs] = ground
+            turns[legs] = bounces
         }
+
+        /** Whether a leg starts with a rebound; otherwise it starts with a new ground, or with the shot. */
+        fun isRebound(leg: Int) = leg > 0 && turns[leg] != turns[leg - 1]
 
         fun legAt(s: Float): Int {
             var leg = 0
@@ -242,19 +302,12 @@ object ShotPlanner {
             }
         }
 
-        inline fun walk(step: Float, visit: (Float, Float, Float) -> Unit) {
+        inline fun walk(step: Float, until: Float, visit: (Float, Float, Float) -> Unit) {
             var s = step
-            while (s <= length) {
+            while (s <= until) {
                 pointAt(s) { px, py -> visit(px, py, s) }
                 s += step
             }
-        }
-
-        fun points(until: Float): List<Pt> {
-            val out = ArrayList<Pt>()
-            for (i in 0..legs) if (at[i] < until - 0.5f) out.add(Pt(x[i], y[i]))
-            pointAt(until) { px, py -> out.add(Pt(px, py)) }
-            return out
         }
     }
 
@@ -262,8 +315,6 @@ object ShotPlanner {
     private class Course(
         val scene: Scene, ball: Pt, val pace: Pace, val belt: Float = 0f, val beltDoubt: Float = 1f
     ) {
-        /** Distance rolled at full strength, in frame pixels. */
-        private val range = pace.range
         private val w = scene.width
         private val h = scene.height
         /** Where the center of the ball cannot be because of a wall. */
@@ -307,7 +358,7 @@ object ShotPlanner {
             }
             val event = Grid.distance(
                 BooleanArray(w * h) {
-                    solid[it] || soft[it] || scene.water[it] || isCarpetEdge(it) ||
+                    solid[it] || soft[it] || scene.water[it] || isEdge(scene.carpets, it) || isEdge(scene.grounds, it) ||
                         holeAt[it].toInt() != 0 || portalAt[it].toInt() != 0
                 }, w, h
             )
@@ -315,12 +366,11 @@ object ShotPlanner {
             portalCost = FloatArray(scene.portals.size) { UNKNOWN }
         }
 
-        private fun isCarpetEdge(i: Int): Boolean {
-            val zone = scene.carpets[i]
-            if (zone.toInt() == 0) return false
+        /** Whether something else is next to a pixel. */
+        private fun isEdge(zones: ByteArray, i: Int): Boolean {
+            val zone = zones[i]
             return i % w == 0 || i % w == w - 1 || i < w || i >= w * (h - 1) ||
-                scene.carpets[i - 1] != zone || scene.carpets[i + 1] != zone ||
-                scene.carpets[i - w] != zone || scene.carpets[i + w] != zone
+                zones[i - 1] != zone || zones[i + 1] != zone || zones[i - w] != zone || zones[i + w] != zone
         }
 
         private inline fun disk(p: Pt, r: Float, use: (Int) -> Unit) {
@@ -405,7 +455,7 @@ object ShotPlanner {
         /** Straight lines and rebounds, as if carpets did not move and the ball did not slow down. */
         fun roll(
             fromX: Float, fromY: Float, angle: Float, maxBounces: Int, path: Path,
-            skip: Float = 0f, until: Float = range
+            skip: Float = 0f, until: Float = pace.longest
         ) {
             var x = fromX
             var y = fromY
@@ -414,9 +464,10 @@ object ShotPlanner {
             var length = 0f
             var bounces = 0
             var leaving = portalAt[index(x, y)].toInt() // the ball just came out of this one
-            path.start(x, y)
+            path.start(x, y, scene.grounds[index(x, y)])
             while (true) {
                 val here = index(x, y)
+                if (scene.grounds[here] != path.grounds[path.legs]) path.add(x, y, length, scene.grounds[here])
                 val step = minOf(if (length < skip) 1f else room[here].toFloat(), until - length)
                 if (step <= 0f) {
                     path.end = End.SPENT
@@ -467,50 +518,57 @@ object ShotPlanner {
             path.add(x, y, length)
         }
 
-        /**
-         * A shot strong enough to roll [reach] on still, open ground, with moving carpets and the
-         * speed lost on walls. What is left to roll gives the speed of the ball.
-         */
-        fun play(fromX: Float, fromY: Float, angle: Float, reach: Float, path: Path, belt: Float = this.belt) {
+        /** A shot of [percent], with moving carpets and the speed lost on every ground and on walls. */
+        fun play(fromX: Float, fromY: Float, angle: Float, percent: Float, path: Path, belt: Float = this.belt) {
             var x = fromX
             var y = fromY
             var dx = cos(angle)
             var dy = sin(angle)
-            var rest = reach
+            var ground = scene.grounds[index(x, y)]
+            /** What is left to roll if the ground stays the same: that also tells the speed. */
+            var rest = pace.distance(ground, percent)
             var length = 0f
             var drawn = 0f
             var guard = 0
             var leaving = portalAt[index(x, y)].toInt()
-            path.start(x, y)
+            path.start(x, y, ground)
             path.end = End.SPENT
             while (guard++ < 4000) {
                 val here = index(x, y)
+                if (scene.grounds[here] != ground) {
+                    val speed = pace.speed(ground, rest)
+                    ground = scene.grounds[here]
+                    rest = pace.distance(ground, speed)
+                }
                 val zone = scene.carpets[here].toInt()
                 val push = if (zone != 0) scene.pushes[zone - 1] else STILL
                 val moving = push.x != 0f || push.y != 0f
-                path.rest = rest
+                val rolls = rest >= 1.5f
                 var stepX: Float
                 var stepY: Float
-                if (rest < 1.5f) {
+                val left = rest
+                if (!rolls) {
                     if (!moving) break
                     stepX = push.x
                     stepY = push.y
                     path.carried += 1f
                 } else {
                     val step = minOf(if (zone != 0) 1.5f else room[here].toFloat(), rest)
-                    val drift = if (moving) minOf(belt * step / pace.speed(rest), 1.5f) else 0f
+                    val drift = if (moving) minOf(belt * step / pace.speed(ground, rest).coerceAtLeast(0.2f), 1.5f) else 0f
                     stepX = dx * step + push.x * drift
                     stepY = dy * step + push.y * drift
                     path.carried += drift
+                    path.strange += step * pace.strange(ground)
                     rest -= step
                 }
                 if (solid[index(x + stepX, y + stepY)]) {
                     val face = face(x + stepX, y + stepY)
                     val n = face.n ?: break
                     val dot = dx * n.x + dy * n.y
-                    if (path.rest >= 1.5f && dot < 0f) {
+                    if (rolls && dot < 0f) {
                         if (path.bounces >= MAX_BOUNCES) break
-                        rest = pace.afterRebound(rest)
+                        // Only this time: the step was not made.
+                        rest = afterRebound(ground, left)
                         if (path.cornerAt < 0f && face.corner) path.cornerAt = length
                         dx -= 2f * dot * n.x
                         dy -= 2f * dot * n.y
@@ -548,23 +606,50 @@ object ShotPlanner {
                 }
                 break
             }
-            path.rest = rest
+            path.speed = pace.speed(ground, rest)
             path.add(x, y, length)
         }
 
-        /** How far along a [roll] a ball able to roll [reach] goes; sets what is left at the end. */
-        private fun travel(p: Path, reach: Float): Float {
-            var rest = reach
+        /** What a ball that could still roll [rest] can roll once it bounced. */
+        private fun afterRebound(ground: Byte, rest: Float) =
+            if (pace.rebound > 0.99f) rest else pace.distance(ground, pace.rebound * pace.speed(ground, rest))
+
+        /** How far along a [roll] a ball played at [percent] goes; sets the speed left at the end. */
+        private fun travel(p: Path, percent: Float): Float {
+            var ground = p.grounds[0]
+            var rest = pace.distance(ground, percent)
+            p.strange = 0f
             for (leg in 0 until p.legs) {
-                if (leg > 0) rest = pace.afterRebound(rest)
+                if (p.isRebound(leg)) rest = afterRebound(ground, rest)
+                if (p.grounds[leg] != ground) {
+                    val speed = pace.speed(ground, rest)
+                    ground = p.grounds[leg]
+                    rest = pace.distance(ground, speed)
+                }
                 val span = p.at[leg + 1] - p.at[leg]
+                p.strange += minOf(rest, span) * pace.strange(ground)
                 if (rest < span) {
-                    p.rest = 0f
+                    p.speed = 0f
                     return p.at[leg] + rest
                 }
                 rest -= span
             }
-            p.rest = rest
+            p.speed = pace.speed(ground, rest)
+            return p.length
+        }
+
+        /** From how far along a [roll] a ball can be sent back to its start. */
+        private fun wayBack(p: Path): Float {
+            var speed = 0f
+            for (leg in 0 until p.legs) {
+                if (p.isRebound(leg)) speed /= pace.rebound
+                val ground = p.grounds[leg]
+                val rest = pace.distance(ground, speed)
+                val span = p.at[leg + 1] - p.at[leg]
+                val range = pace.distance(ground, 100f)
+                if (rest + span > range) return p.at[leg] + range - rest
+                speed = pace.speed(ground, rest + span)
+            }
             return p.length
         }
 
@@ -667,15 +752,16 @@ object ShotPlanner {
 
         /** Rolls backwards from a target: whatever is crossed can be sent back into it. */
         private fun spread(target: Pt, radius: Float, cost: Float) {
+            val rolls = if (radius > CAPTURE) 720 else 1440
             val parts = arrayOfNulls<FloatArray>(16)
             everywhere(parts.size) { part ->
                 val path = Path()
                 val found = FloatArray(strokes.size) { UNKNOWN }
-                for (i in part until 1440 step parts.size) {
-                    roll(target.x, target.y, i * 2f * PI.toFloat() / 1440, 3, path, skip = radius + 1f)
-                    path.walk(5f) { x, y, s ->
+                for (i in part until rolls step parts.size) {
+                    roll(target.x, target.y, i * 2f * PI.toFloat() / rolls, 3, path, skip = radius + 1f)
+                    path.walk(5f, wayBack(path)) { x, y, s ->
                         val carpet = if (path.carpetAt in 0f..s) minOf(path.carpetLength, s - path.carpetAt) else 0f
-                        val value = 1f + cost + (1f - chance(s, path.legAt(s), carpet, radius)) * MISS
+                        val value = 1f + cost + (1f - chance(s, path.turns[path.legAt(s)], carpet, radius)) * MISS
                         val c = cell(x, y)
                         if (value < found[c]) found[c] = value
                     }
@@ -685,44 +771,40 @@ object ShotPlanner {
             for (found in parts) for (c in strokes.indices) strokes[c] = minOf(strokes[c], found!![c])
         }
 
-        /** Improves cells from where one more stroke gives a better position. */
+        /** What the strokes left were when [playOn] last rolled from each cell. */
+        private val tried = FloatArray(columns * rows) { UNKNOWN }
+
+        /**
+         * Improves cells from where one more stroke gives a better position. It rolls backwards from the
+         * good positions, the best ones first, until nearly nothing can be gained any more.
+         */
         private fun playOn() {
-            fun improvable(c: Int): Boolean {
-                val x = centerX(c)
-                val y = centerY(c)
-                return strokes[c] > 2.2f && isFree(x, y) && !soft[index(x, y)]
-            }
-            // One cell out of two, like the black squares of a chessboard...
-            everywhere(rows) { row ->
-                val path = Path()
-                for (c in row * columns + row % 2 until (row + 1) * columns step 2) {
-                    if (!improvable(c)) continue
-                    var i = 0
-                    while (i < 40 && strokes[c] > 2.2f) {
-                        // Spread out from the start: a good direction is found sooner.
-                        roll(centerX(c), centerY(c), i * 17 % 40 * 2f * PI.toFloat() / 40, 1, path)
-                        path.walk(10f) { px, py, _ ->
-                            val value = 1.12f + worth(px, py)
-                            if (value < strokes[c]) strokes[c] = value
+            val cells = strokes.indices.filter { isFree(centerX(it), centerY(it)) && !soft[index(centerX(it), centerY(it))] }
+            val value = FloatArray(strokes.size) { UNKNOWN }
+            for (c in cells) value[c] = ONE_MORE + worth(centerX(c), centerY(c))
+            val sources = cells.filter { value[it] < tried[it] - 0.03f }.sortedBy { value[it] }
+            for (batch in sources.chunked(BATCH)) {
+                val least = value[batch[0]]
+                if (cells.sumOf { (strokes[it] - least).coerceAtLeast(0f).toDouble() } < 0.02 * cells.size) break
+                val parts = arrayOfNulls<FloatArray>(8)
+                everywhere(parts.size) { part ->
+                    val path = Path()
+                    val found = FloatArray(strokes.size) { UNKNOWN }
+                    for (k in part until batch.size step parts.size) {
+                        val from = batch[k]
+                        for (i in 0 until 40) {
+                            // Not the same directions everywhere.
+                            roll(centerX(from), centerY(from), (i + from % 7 / 7f) * 2f * PI.toFloat() / 40, 1, path)
+                            path.walk(7f, wayBack(path)) { x, y, _ ->
+                                val c = cell(x, y)
+                                if (value[from] < found[c]) found[c] = value[from]
+                            }
                         }
-                        i++
                     }
+                    parts[part] = found
                 }
-            }
-            // ...and the white ones follow their neighbours.
-            for (c in strokes.indices) {
-                val cx = c % columns
-                val cy = c / columns
-                if ((cx + cy) % 2 == 0 || !improvable(c)) continue
-                var sum = 0f
-                var count = 0
-                for (n in intArrayOf(c - 1, c + 1, c - columns, c + columns)) {
-                    if (n in strokes.indices && isFree(centerX(n), centerY(n))) {
-                        sum += strokes[n]
-                        count++
-                    }
-                }
-                if (count > 0) strokes[c] = minOf(strokes[c], sum / count + 0.02f)
+                for (found in parts) for (c in cells) strokes[c] = minOf(strokes[c], found!![c])
+                for (c in batch) tried[c] = value[c]
             }
         }
 
@@ -775,11 +857,11 @@ object ShotPlanner {
 
         // --- The shot itself ---
 
-        fun best(from: Pt, angles: Int): Candidate? {
+        fun best(from: Pt, angles: Int, failures: List<Failure> = emptyList()): Candidate? {
             val home = smooth[cell(from.x, from.y)].coerceAtMost(4f)
             val turn = 2f * PI.toFloat() / angles
-            val reaches = generateSequence(14f) { it * STRENGTH_STEP }.takeWhile { it < range }.toList() + range
-            val levels = reaches.size
+            val percents = generateSequence(WEAKEST) { it * STRENGTH_STEP }.takeWhile { it < 100f }.toList() + 100f
+            val levels = percents.size
 
             // Strokes left after each angle and strength, played perfectly.
             val left = FloatArray(angles * levels)
@@ -792,34 +874,33 @@ object ShotPlanner {
                 for (i in pair * 2..pair * 2 + 1) {
                     roll(from.x, from.y, i * turn, MAX_BOUNCES, straight)
                     for (k in 0 until levels) {
-                        val reach = reaches[k]
                         val at = i * levels + k
-                        val went = travel(straight, reach)
-                        if (straight.carpetAt < 0f || went <= straight.carpetAt) {
-                            left[at] = outcome(straight, went, false, home)
-                            fuss[at] = fuss(straight.legAt(went), straight.cornerAt in 0f..went, 0f)
-                        } else if (i % 2 == 1 && guessed[k]) {
+                        val isGuess = meetsCarpet(straight, percents[k])
+                        if (isGuess && i % 2 == 1 && guessed[k]) {
                             // Slow to play and only guessed anyway: the angle next to it will do.
                             left[at] = left[at - levels]
                             fuss[at] = fuss[at - levels]
                         } else {
-                            guessed[k] = true
-                            for (b in belts) {
-                                play(from.x, from.y, i * turn, reach, played, b)
-                                left[at] += outcome(played, played.length, true, home) / belts.size
-                                fuss[at] += fuss(played.bounces, played.cornerAt >= 0f, played.carried) / belts.size
-                            }
+                            guessed[k] = isGuess
+                            left[at] = after(from, i * turn, percents[k], straight, belts, played, home)
+                            fuss[at] = straight.fuss
                         }
                     }
                 }
             }
 
+            for (f in failures) for (i in 0 until angles) for (k in 0 until levels) {
+                val off = abs(i * turn - f.angle) % (2 * PI.toFloat())
+                val isAlike = minOf(off, 2 * PI.toFloat() - off) < 2.5f * DEGREE && abs(ln(percents[k] / f.percent)) < 0.12f
+                if (isAlike) fuss[i * levels + k] += FAILURE_COST
+            }
+
             // Then with an unsteady hand: neighbours in angle and strength count too.
             val steady = FloatArray(angles * levels)
-            val reachWeights = Array(levels) { bell(pace.doubt(reaches[it]) / ln(STRENGTH_STEP)) }
+            val strengthWeights = Array(levels) { bell(pace.doubt(percents[it]) / ln(STRENGTH_STEP)) }
             for (i in 0 until angles) for (k in 0 until levels) {
                 var sum = 0f
-                val spread = reachWeights[k]
+                val spread = strengthWeights[k]
                 for (j in spread.indices) {
                     val near = (k + j - spread.size / 2).coerceIn(0, levels - 1)
                     sum += spread[j] * left[i * levels + near]
@@ -832,7 +913,7 @@ object ShotPlanner {
             for (i in 0 until angles) for (k in 0 until levels) {
                 val at = i * levels + k
                 if (left[at] >= bestScore) continue
-                var sum = fuss[at] + 0.0002f * reaches[k]
+                var sum = fuss[at] + GENTLE * percents[k]
                 for (j in weights.indices) {
                     sum += weights[j] * steady[(i + j - weights.size / 2 + angles) % angles * levels + k]
                     if (sum >= bestScore) break
@@ -843,12 +924,70 @@ object ShotPlanner {
                 }
             }
             if (best < 0) return null
-            return candidate(from, best / levels * turn, reaches[best % levels], turn)
+            val angle = best / levels * turn
+            return candidate(from, angle, tuned(from, angle, percents[best % levels], belts, home), turn)
         }
 
-        /** Every rebound adds up small errors, a corner a big one, and carpets are only guessed. */
-        private fun fuss(bounces: Int, corner: Boolean, carried: Float) =
-            0.12f * bounces + (if (corner) 0.4f else 0f) + minOf(0.01f * carried, 0.3f)
+        /** The best strength around [percent]: those compared so far are far apart. */
+        private fun tuned(from: Pt, angle: Float, percent: Float, belts: FloatArray, home: Float): Float {
+            // An unsteady hand, for the angle then for the strength.
+            val turns = FloatArray(5) { (it - 2) * 0.8f }
+            val changes = FloatArray(13) { (it - 6) * 0.4f }
+            fun usual(z: Float) = exp(-z * z / 2)
+            val ways = turns.map { z -> Path().also { roll(from.x, from.y, angle + z * AIM_ERROR, MAX_BOUNCES, it) } }
+            val played = Path()
+            var best = percent
+            var bestScore = Float.MAX_VALUE
+            for (step in -8..8) {
+                val wanted = percent * exp(step * ln(STRENGTH_STEP) / 6)
+                if (wanted > 100f) break
+                val doubt = pace.doubt(wanted)
+                var sum = 0f
+                var total = 0f
+                for ((i, way) in ways.withIndex()) for (change in changes) {
+                    val weight = usual(turns[i]) * usual(change)
+                    val strokes = after(from, angle + turns[i] * AIM_ERROR, wanted * exp(change * doubt), way, belts, played, home)
+                    sum += weight * (strokes + way.fuss)
+                    total += weight
+                }
+                val score = sum / total + GENTLE * wanted
+                if (score < bestScore) {
+                    bestScore = score
+                    best = wanted
+                }
+            }
+            return best
+        }
+
+        private fun meetsCarpet(way: Path, percent: Float) = way.carpetAt >= 0f && travel(way, percent) > way.carpetAt
+
+        /**
+         * Strokes left after a shot of [percent], played perfectly; sets the [Path.fuss] of [way].
+         * @param way the [roll] in that direction
+         * @param played used to follow the ball over carpets
+         */
+        private fun after(
+            from: Pt, angle: Float, percent: Float, way: Path, belts: FloatArray, played: Path, home: Float
+        ): Float {
+            if (!meetsCarpet(way, percent)) {
+                val went = travel(way, percent)
+                way.fuss = fuss(way.turns[way.legAt(went)], way.cornerAt in 0f..went, 0f, way.strange)
+                return outcome(way, went, false, home)
+            }
+            var strokes = 0f
+            var fuss = 0f
+            for (b in belts) {
+                play(from.x, from.y, angle, percent, played, b)
+                strokes += outcome(played, played.length, true, home)
+                fuss += fuss(played.bounces, played.cornerAt >= 0f, played.carried, played.strange)
+            }
+            way.fuss = fuss / belts.size
+            return strokes / belts.size
+        }
+
+        /** Every rebound adds up small errors, a corner a big one; carpets and new grounds are only guessed. */
+        private fun fuss(bounces: Int, corner: Boolean, carried: Float, strange: Float) =
+            0.12f * bounces + (if (corner) 0.4f else 0f) + minOf(0.01f * carried, 0.3f) + minOf(0.015f * strange, 0.25f)
 
         /** Gaussian weights with their middle at the center, adding up to 1. */
         private fun bell(sigma: Float): FloatArray {
@@ -864,24 +1003,22 @@ object ShotPlanner {
          */
         private fun outcome(p: Path, went: Float, complete: Boolean, home: Float): Float {
             if (went < p.length) return p.pointAt(went) { x, y -> worth(x, y) }
-            val speed = if (p.rest > 0f) pace.speed(p.rest) / 100f else 0f
             return when (p.end) {
-                // A ball that arrives too fast may jump over.
-                End.HOLE -> minOf(JUMP * speed * speed, 1f)
+                End.HOLE -> pace.missesHole(p.speed)
                 // It may come out with the speed it had, who knows where to.
-                End.PORTAL -> portalCost[p.target] + 0.4f * speed
+                End.PORTAL -> portalCost[p.target] + 0.004f * p.speed
                 End.SOFT -> SOFT_COST + p.pointAt(p.length) { x, y -> worth(x, y) }
                 End.WATER -> home + 1.5f
                 End.SPENT ->
                     // Rebounds were cut short: past that point nothing is known.
-                    if (!complete && p.rest > 1f) home + 0.5f
+                    if (!complete && p.speed > 1f) home + 0.5f
                     else p.pointAt(p.length) { x, y -> worth(x, y) }
             }
         }
 
-        private fun candidate(from: Pt, angle: Float, reach: Float, turn: Float): Candidate {
+        private fun candidate(from: Pt, angle: Float, percent: Float, turn: Float): Candidate {
             val p = Path()
-            play(from.x, from.y, angle, reach, p)
+            play(from.x, from.y, angle, percent, p)
             val end = p.end
             val target = p.target
             val rebounds = p.bounces
@@ -891,7 +1028,7 @@ object ShotPlanner {
                 // Aim at the middle of the angles that work, not at the first one found.
                 val fine = 0.1f * DEGREE
                 fun works(i: Int): Boolean {
-                    play(from.x, from.y, angle + i * fine, reach, p)
+                    play(from.x, from.y, angle + i * fine, percent, p)
                     return p.end == end && p.target == target && p.bounces == rebounds
                 }
                 var low = 0
@@ -900,8 +1037,8 @@ object ShotPlanner {
                 while (high < 100 && works(high + 1)) high++
                 aim = angle + (low + high) / 2f * fine
                 chance = chance((high - low) / 2f * fine, rebounds)
-                play(from.x, from.y, aim, reach, p)
-                if (p.end != end) play(from.x, from.y, angle, reach, p)
+                play(from.x, from.y, aim, percent, p)
+                if (p.end != end) play(from.x, from.y, angle, percent, p)
             }
 
             val points = (0..p.legs).map { Pt(p.x[it], p.y[it]) }.toMutableList()
@@ -909,13 +1046,13 @@ object ShotPlanner {
             return when (p.end) {
                 End.HOLE -> {
                     points[points.size - 1] = scene.holes[p.target]
-                    Candidate(points, Ending.HOLE, p.bounces, reach, chance, uncertain, null)
+                    Candidate(points, Ending.HOLE, p.bounces, percent, chance, uncertain, null)
                 }
                 End.PORTAL -> {
                     points[points.size - 1] = scene.portals[p.target]
-                    Candidate(points, Ending.PORTAL, p.bounces, reach, chance, uncertain, scene.portals[exits[p.target]])
+                    Candidate(points, Ending.PORTAL, p.bounces, percent, chance, uncertain, scene.portals[exits[p.target]])
                 }
-                else -> Candidate(points, Ending.STOP, p.bounces, reach, chance, uncertain, points.last())
+                else -> Candidate(points, Ending.STOP, p.bounces, percent, chance, uncertain, points.last())
             }
         }
 
@@ -934,7 +1071,11 @@ object ShotPlanner {
     private const val FINE = 720
     private const val COARSE = 360
     private const val MAX_BOUNCES = 5
-    private const val STRENGTH_STEP = 1.1f
+    /** Strengths compared at first, in percent, and how much stronger each is than the one before. */
+    private const val WEAKEST = 4f
+    private const val STRENGTH_STEP = 1.07f
+    /** Between two equal shots, the weaker one: strokes for each percent. */
+    private const val GENTLE = 0.0013f
     private val STILL = Pt(0f, 0f)
     private const val CELL = 10
     private const val NORMAL_RADIUS = 5
@@ -943,11 +1084,14 @@ object ShotPlanner {
     private const val AIM_ERROR = 0.02f // radians, a finger on a phone
     private const val BOUNCE_ERROR = 3f
     private const val MISS = 1.3f // extra strokes after a failed attempt
-    /** Chance to jump over a hole: 3 % at a tenth of the full speed, 1 in 4 at a third. */
-    private const val JUMP = 2.5f
     private const val SOFT_COST = 0.6f
+    private const val FAILURE_COST = 0.5f
     private const val CARPET_COST = 0.25f
     private const val CARPET_DOUBT = 0.006f
     private const val PORTAL_DOUBT = 0.4f
     private const val UNKNOWN = 9f
+    /** A stroke that only brings the ball to a better place. */
+    private const val ONE_MORE = 1.12f
+    /** Cells to roll from before looking again at what is left to do. */
+    private const val BATCH = 48
 }

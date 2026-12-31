@@ -9,6 +9,7 @@ import android.os.Handler
 import com.watamote.plato.core.Area
 import com.watamote.plato.core.Frame
 import com.watamote.plato.core.Reduction
+import com.watamote.plato.core.SceneDetector
 import java.nio.ByteOrder
 
 /** Mirrors the screen and hands out the latest image on demand. Use from [handler]'s thread. */
@@ -20,6 +21,8 @@ class ScreenCapture(
     handler: Handler
 ) {
     val reduction = Reduction(width, height)
+    /** The part of the frame that tells whose turn it is. */
+    val header = SceneDetector.header(reduction.width, reduction.height)
     /** Called whenever something changed on the screen, with the time it was shown in nanoseconds. */
     var onImage: ((shownAt: Long) -> Unit)? = null
 
