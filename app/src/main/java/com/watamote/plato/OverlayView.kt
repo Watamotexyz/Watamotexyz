@@ -138,10 +138,12 @@ class OverlayView(context: Context) : View(context) {
         val angle = atan2(to.y - from.y, to.x - from.x)
         val leg = hypot(to.x - from.x, to.y - from.y)
         val arrow = hypot(g.target.x - from.x, g.target.y - from.y)
-        val start = PointF(from.x + (g.ballRadius + 12f) * cos(angle), from.y + (g.ballRadius + 12f) * sin(angle))
-        val split = if (leg > arrow) g.target else to
-        canvas.drawLine(start.x, start.y, split.x, split.y, guide)
-        val rest = if (leg > arrow) listOf(split) + g.shot.drop(1) else g.shot.drop(1)
+        fun along(distance: Float) = PointF(from.x + distance * cos(angle), from.y + distance * sin(angle))
+        val start = along(g.ballRadius + 12f)
+        val end = along(arrow)
+        canvas.drawLine(start.x, start.y, end.x, end.y, guide)
+        val afterTarget = arrow + TARGET_RADIUS + 8f
+        val rest = if (leg > afterTarget) listOf(along(afterTarget)) + g.shot.drop(1) else g.shot.drop(1)
         if (rest.size > 1) {
             val line = pathOf(rest)
             canvas.drawPath(line, pathShadow)
@@ -152,7 +154,8 @@ class OverlayView(context: Context) : View(context) {
         canvas.drawCircle(from.x, from.y, g.ballRadius + 10f, ballRing)
         // Open on the side the arrow comes from.
         val opening = angle * 180 / PI.toFloat() + 180f
-        val box = RectF(g.target.x - 20f, g.target.y - 20f, g.target.x + 20f, g.target.y + 20f)
+        val r = TARGET_RADIUS
+        val box = RectF(g.target.x - r, g.target.y - r, g.target.x + r, g.target.y + r)
         canvas.drawArc(box, opening + 45f, 270f, false, targetShadow)
         canvas.drawArc(box, opening + 45f, 270f, false, if (g.aligned) targetGood else target)
     }
@@ -197,5 +200,9 @@ class OverlayView(context: Context) : View(context) {
     private fun pathOf(points: List<PointF>) = Path().apply {
         moveTo(points[0].x, points[0].y)
         for (p in points.drop(1)) lineTo(p.x, p.y)
+    }
+
+    private companion object {
+        const val TARGET_RADIUS = 22f
     }
 }

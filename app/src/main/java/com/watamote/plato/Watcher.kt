@@ -180,6 +180,7 @@ class Watcher(
                 setBubbleVisible(true)
                 setBubbleState(BubbleView.State.THINKING)
             }
+            val started = SystemClock.uptimeMillis()
             guarded {
                 val turn = frame?.let { SceneDetector.detectTurn(it) }
                 val grid = frame?.let { FourDetector.findGrid(it) }
@@ -189,6 +190,7 @@ class Watcher(
                     else -> solveGolf(frame, turn, askUser)
                 }
             }
+            Log.d(TAG, "analysis took ${SystemClock.uptimeMillis() - started} ms")
         }, SETTLE_MS)
     }
 
@@ -208,27 +210,35 @@ class Watcher(
 
     private fun solveFour(frame: Frame, grid: FourGrid, turn: Turn?, askUser: Boolean) {
         val pieces = turn?.let { FourDetector.read(frame, grid, it) }
-        val textY = grid.bottom + 48f
         if (pieces == null) {
-            if (askUser) message(if (turn == null) "Ce n'est pas ton tour" else "Pions mal lus, réessaie", textY)
+            if (askUser) message(if (turn == null) "Ce n'est pas ton tour" else "Pions mal lus, réessaie", grid.bottom + 48f)
             else reset()
             return
         }
         val advice = solver.advise(pieces.mine, pieces.theirs, FOUR_BUDGET_MS) ?: return reset()
-        // The game may have moved on in the meantime.
-        if (capture.grab()?.let { SceneDetector.detectTurn(it) } == null) return reset()
+        // The game may have moved on while thinking. Images are delivered on this thread: let the
+        // ones that arrived in the meantime through first.
+        worker.post {
+            guarded {
+                val still = capture.grab()?.let { SceneDetector.detectTurn(it) } != null
+                if (still) showAdvice(grid, pieces, advice) else reset()
+            }
+        }
+    }
 
+    private fun showAdvice(grid: FourGrid, pieces: FourBoard, advice: FourAdvice) {
         mode = Mode.FOUR
         goneStreak = 0
         board = pieces
         val (title, detail) = describe(advice)
         val content = OverlayContent(
-            title = title, subtitle = detail, textY = textY * scale, good = advice.outlook == Outlook.WIN,
+            title = title, subtitle = detail, textY = (grid.bottom + 48f) * scale, good = advice.outlook == Outlook.WIN,
             four = FourDrawing(
                 landing = screen(grid.center(advice.column, advice.row)),
                 cellRadius = grid.cellRadius * scale,
                 gridTop = grid.top * scale,
-                avoid = advice.avoid.map { grid.center(it, 0).x * scale },
+                // When there is a line to block every other column loses: no need for crosses.
+                avoid = if (advice.blocks) emptyList() else advice.avoid.map { grid.center(it, 0).x * scale },
                 mine = if (debug) cells(grid, pieces.mine) else emptyList(),
                 theirs = if (debug) cells(grid, pieces.theirs) else emptyList()
             )
@@ -311,7 +321,9 @@ class Watcher(
             else message("Trou introuvable : touche le bouton +", textY)
             return
         }
+        val started = SystemClock.uptimeMillis()
         val plan = ShotPlanner.plan(scene, power) ?: return message("Pas de tir trouvé", textY)
+        Log.d(TAG, "planning took ${SystemClock.uptimeMillis() - started} ms")
 
         mode = Mode.GOLF
         goneStreak = 0
@@ -460,12 +472,13 @@ class Watcher(
         try {
             block()
         } catch (e: RuntimeException) {
-            Log.e("PlatoHelper", "analysis failed", e)
+            Log.e(TAG, "analysis failed", e)
             reset()
         }
     }
 
     private companion object {
+        const val TAG = "PlatoHelper"
         const val TICK_MS = 400L
         const val AIM_TICK_MS = 130L
         const val FOUR_TICK_MS = 200L

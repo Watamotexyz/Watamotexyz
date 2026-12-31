@@ -1,5 +1,6 @@
 package com.watamote.plato.core
 
+import java.util.stream.IntStream
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -212,9 +213,7 @@ object ShotPlanner {
         private val portalCost: FloatArray
 
         init {
-            val near = Grid.distance(scene.walls, w, h)
-            val reach = (scene.ballRadius * 3).toInt()
-            solid = BooleanArray(w * h) { near[it] <= reach }
+            solid = Grid.within(scene.walls, w, h, (scene.ballRadius * 3).toInt())
             soft = Grid.dilate(scene.obstacles, w, h, (scene.ballRadius - 1).toInt())
             disk(ball, scene.ballRadius + 2) {
                 if (!scene.walls[it]) solid[it] = false
@@ -235,12 +234,20 @@ object ShotPlanner {
             }
             val event = Grid.distance(
                 BooleanArray(w * h) {
-                    solid[it] || soft[it] || scene.water[it] || scene.carpets[it].toInt() != 0 ||
+                    solid[it] || soft[it] || scene.water[it] || isCarpetEdge(it) ||
                         holeAt[it].toInt() != 0 || portalAt[it].toInt() != 0
                 }, w, h
             )
             room = ByteArray(w * h) { (event[it] * 0.316f - 1f).toInt().coerceIn(1, 100).toByte() }
             portalCost = FloatArray(scene.portals.size) { UNKNOWN }
+        }
+
+        private fun isCarpetEdge(i: Int): Boolean {
+            val zone = scene.carpets[i]
+            if (zone.toInt() == 0) return false
+            return i % w == 0 || i % w == w - 1 || i < w || i >= w * (h - 1) ||
+                scene.carpets[i - 1] != zone || scene.carpets[i + 1] != zone ||
+                scene.carpets[i - w] != zone || scene.carpets[i + w] != zone
         }
 
         private inline fun disk(p: Pt, r: Float, use: (Int) -> Unit) {
@@ -266,10 +273,11 @@ object ShotPlanner {
          * otherwise to the furthest portal. -1 when it leads nowhere we can see.
          */
         private fun portalExits(): IntArray {
+            val portals = scene.portals
+            if (portals.isEmpty()) return IntArray(0)
             val region = IntArray(w * h)
             Grid.blobs(BooleanArray(w * h) { !solid[it] }, w, h, 50)
                 .forEachIndexed { i, blob -> blob.pixels.forEach { region[it] = i + 1 } }
-            val portals = scene.portals
             fun regionOf(p: Pt) = region[index(p.x, p.y)]
             fun toHole(p: Pt) = scene.holes.minOf { hypot(p.x - it.x, p.y - it.y) } +
                 if (scene.holes.any { regionOf(it) == regionOf(p) }) 0f else 5000f
@@ -281,13 +289,27 @@ object ShotPlanner {
             }
         }
 
-        /** Outward normal of the wall met at a blocked point, from where the free ground lies. */
-        private fun normal(x: Float, y: Float, radius: Int = NORMAL_RADIUS): Pt? {
+        /** The wall met at a blocked point: the outward normal, and whether it is a corner. */
+        private class Face(val n: Pt?, val corner: Boolean)
+
+        /** Filled on demand: the same few places are hit over and over. */
+        private val faces = arrayOfNulls<Face>(w * h)
+
+        private fun face(x: Float, y: Float): Face {
+            val i = index(x, y)
+            faces[i]?.let { return it }
+            val n = normal(i % w, i / w, NORMAL_RADIUS)
+            // Nothing is shared but complete, immutable objects: two threads may both compute one.
+            return Face(n, n != null && isCorner(i % w, i / w, n)).also { faces[i] = it }
+        }
+
+        /** Points to where the free ground lies. */
+        private fun normal(x: Int, y: Int, radius: Int): Pt? {
             var nx = 0f
             var ny = 0f
             for (dy in -radius..radius) for (dx in -radius..radius) {
                 if (dx * dx + dy * dy > radius * radius) continue
-                if (solid[index(x + dx, y + dy)]) {
+                if (solid[(y + dy).coerceIn(0, h - 1) * w + (x + dx).coerceIn(0, w - 1)]) {
                     nx -= dx
                     ny -= dy
                 }
@@ -301,7 +323,7 @@ object ShotPlanner {
         }
 
         /** A slanted wall looks the same from further away, a corner does not. */
-        private fun isCorner(x: Float, y: Float, n: Pt): Boolean {
+        private fun isCorner(x: Int, y: Int, n: Pt): Boolean {
             if (n.x == 0f || n.y == 0f) return false
             val wide = normal(x, y, NORMAL_RADIUS * 2) ?: return true
             return wide.x * n.x + wide.y * n.y < 0.98f
@@ -328,13 +350,14 @@ object ShotPlanner {
                 val ny = y + dy * step
                 val there = index(nx, ny)
                 if (solid[there]) {
-                    val n = normal(nx, ny)
+                    val face = face(nx, ny)
+                    val n = face.n
                     val dot = if (n != null) dx * n.x + dy * n.y else 0f
                     if (n == null || dot >= 0f || bounces >= maxBounces) {
                         path.end = End.SPENT
                         break
                     }
-                    if (path.cornerAt < 0f && isCorner(nx, ny, n)) path.cornerAt = length
+                    if (path.cornerAt < 0f && face.corner) path.cornerAt = length
                     dx -= 2f * dot * n.x
                     dy -= 2f * dot * n.y
                     bounces++
@@ -406,11 +429,12 @@ object ShotPlanner {
                     rolled += step
                 }
                 if (solid[index(x + stepX, y + stepY)]) {
-                    val n = normal(x + stepX, y + stepY) ?: break
+                    val face = face(x + stepX, y + stepY)
+                    val n = face.n ?: break
                     val dot = dx * n.x + dy * n.y
                     if (rest >= 1.5f && dot < 0f) {
                         if (path.bounces >= MAX_BOUNCES) break
-                        if (path.cornerAt < 0f && isCorner(x + stepX, y + stepY, n)) path.cornerAt = length
+                        if (path.cornerAt < 0f && face.corner) path.cornerAt = length
                         dx -= 2f * dot * n.x
                         dy -= 2f * dot * n.y
                         path.bounces++
@@ -495,7 +519,7 @@ object ShotPlanner {
                     if (push.x == 0f && push.y == 0f) break
                     last = push
                     if (solid[index(x + push.x, y + push.y)]) {
-                        val n = normal(x + push.x, y + push.y) ?: break
+                        val n = face(x + push.x, y + push.y).n ?: break
                         val dot = push.x * n.x + push.y * n.y
                         push = Pt(push.x - dot * n.x, push.y - dot * n.y)
                         if (hypot(push.x, push.y) < 0.2f || solid[index(x + push.x, y + push.y)]) break
@@ -549,38 +573,46 @@ object ShotPlanner {
 
         /** Rolls backwards from a target: whatever is crossed can be sent back into it. */
         private fun spread(target: Pt, radius: Float, cost: Float) {
-            val path = Path()
-            for (i in 0 until 1440) {
-                roll(target.x, target.y, i * 2f * PI.toFloat() / 1440, 3, path, skip = radius + 1f)
-                path.walk(5f) { x, y, s ->
-                    val carpet = if (path.carpetAt in 0f..s) minOf(path.carpetLength, s - path.carpetAt) else 0f
-                    val value = 1f + cost + (1f - chance(s, path.legAt(s), carpet, radius)) * MISS
-                    val c = cell(x, y)
-                    if (value < strokes[c]) strokes[c] = value
+            val parts = arrayOfNulls<FloatArray>(16)
+            everywhere(parts.size) { part ->
+                val path = Path()
+                val found = FloatArray(strokes.size) { UNKNOWN }
+                for (i in part until 1440 step parts.size) {
+                    roll(target.x, target.y, i * 2f * PI.toFloat() / 1440, 3, path, skip = radius + 1f)
+                    path.walk(5f) { x, y, s ->
+                        val carpet = if (path.carpetAt in 0f..s) minOf(path.carpetLength, s - path.carpetAt) else 0f
+                        val value = 1f + cost + (1f - chance(s, path.legAt(s), carpet, radius)) * MISS
+                        val c = cell(x, y)
+                        if (value < found[c]) found[c] = value
+                    }
                 }
+                parts[part] = found
             }
+            for (found in parts) for (c in strokes.indices) strokes[c] = minOf(strokes[c], found!![c])
         }
 
         /** Improves cells from where one more stroke gives a better position. */
         private fun playOn() {
-            val path = Path()
             fun improvable(c: Int): Boolean {
                 val x = centerX(c)
                 val y = centerY(c)
                 return strokes[c] > 2.2f && isFree(x, y) && !soft[index(x, y)]
             }
             // One cell out of two, like the black squares of a chessboard...
-            for (c in strokes.indices) {
-                if ((c % columns + c / columns) % 2 != 0 || !improvable(c)) continue
-                var i = 0
-                while (i < 40 && strokes[c] > 2.2f) {
-                    // Spread out from the start: a good direction is found sooner.
-                    roll(centerX(c), centerY(c), i * 17 % 40 * 2f * PI.toFloat() / 40, 1, path)
-                    path.walk(10f) { px, py, _ ->
-                        val value = 1.12f + worth(px, py)
-                        if (value < strokes[c]) strokes[c] = value
+            everywhere(rows) { row ->
+                val path = Path()
+                for (c in row * columns + row % 2 until (row + 1) * columns step 2) {
+                    if (!improvable(c)) continue
+                    var i = 0
+                    while (i < 40 && strokes[c] > 2.2f) {
+                        // Spread out from the start: a good direction is found sooner.
+                        roll(centerX(c), centerY(c), i * 17 % 40 * 2f * PI.toFloat() / 40, 1, path)
+                        path.walk(10f) { px, py, _ ->
+                            val value = 1.12f + worth(px, py)
+                            if (value < strokes[c]) strokes[c] = value
+                        }
+                        i++
                     }
-                    i++
                 }
             }
             // ...and the white ones follow their neighbours.
@@ -658,23 +690,31 @@ object ShotPlanner {
             // Strokes left after each angle and strength, played perfectly.
             val left = FloatArray(angles * levels)
             val fuss = FloatArray(angles * levels)
-            val straight = Path()
-            val played = Path()
             val belts = if (beltDoubt > 1f) floatArrayOf(belt / beltDoubt, belt, belt * beltDoubt) else floatArrayOf(belt)
-            for (i in 0 until angles) {
-                roll(from.x, from.y, i * turn, MAX_BOUNCES, straight)
-                for (k in 0 until levels) {
-                    val reach = reaches[k]
-                    val at = i * levels + k
-                    if (straight.carpetAt >= 0f && reach > straight.carpetAt) {
-                        for (b in belts) {
-                            play(from.x, from.y, i * turn, reach, played, b)
-                            left[at] += outcome(played, reach, true, home) / belts.size
-                            fuss[at] += fuss(played.bounces, played.cornerAt >= 0f, played.carried) / belts.size
+            everywhere(angles / 2) { pair ->
+                val straight = Path()
+                val played = Path()
+                val guessed = BooleanArray(levels)
+                for (i in pair * 2..pair * 2 + 1) {
+                    roll(from.x, from.y, i * turn, MAX_BOUNCES, straight)
+                    for (k in 0 until levels) {
+                        val reach = reaches[k]
+                        val at = i * levels + k
+                        if (straight.carpetAt < 0f || reach <= straight.carpetAt) {
+                            left[at] = outcome(straight, reach, false, home)
+                            fuss[at] = fuss(straight.legAt(reach), straight.cornerAt in 0f..reach, 0f)
+                        } else if (i % 2 == 1 && guessed[k]) {
+                            // Slow to play and only guessed anyway: the angle next to it will do.
+                            left[at] = left[at - levels]
+                            fuss[at] = fuss[at - levels]
+                        } else {
+                            guessed[k] = true
+                            for (b in belts) {
+                                play(from.x, from.y, i * turn, reach, played, b)
+                                left[at] += outcome(played, reach, true, home) / belts.size
+                                fuss[at] += fuss(played.bounces, played.cornerAt >= 0f, played.carried) / belts.size
+                            }
                         }
-                    } else {
-                        left[at] = outcome(straight, reach, false, home)
-                        fuss[at] = fuss(straight.legAt(reach), straight.cornerAt in 0f..reach, 0f)
                     }
                 }
             }
@@ -725,11 +765,12 @@ object ShotPlanner {
         /** Strokes left at the end of [p] for a ball able to roll [reach]. */
         private fun outcome(p: Path, reach: Float, complete: Boolean, home: Float): Float {
             if (!complete && reach < p.length) return p.pointAt(reach) { x, y -> worth(x, y) }
+            val excess = (reach - p.length).coerceAtLeast(0f) / range
             return when (p.end) {
                 // A ball that arrives too fast may jump over.
-                End.HOLE -> 0.3f * (reach - p.length).coerceAtLeast(0f) / range
+                End.HOLE -> minOf(JUMP * excess * excess, 1f)
                 // It may come out with the speed it had, who knows where to.
-                End.PORTAL -> portalCost[p.target] + 0.4f * (reach - p.length).coerceAtLeast(0f) / range
+                End.PORTAL -> portalCost[p.target] + 0.4f * excess
                 End.SOFT -> SOFT_COST + p.pointAt(p.length) { x, y -> worth(x, y) }
                 End.WATER -> home + 1.5f
                 End.SPENT ->
@@ -786,6 +827,10 @@ object ShotPlanner {
         }
     }
 
+    /** Shares independent pieces of work between the processor cores: phones are slow. */
+    private fun everywhere(count: Int, work: (Int) -> Unit) =
+        IntStream.range(0, count).parallel().forEach { work(it) }
+
     private const val DEGREE = (PI / 180).toFloat()
     private const val FINE = 720
     private const val COARSE = 360
@@ -799,6 +844,8 @@ object ShotPlanner {
     private const val AIM_ERROR = 0.02f // radians, a finger on a phone
     private const val BOUNCE_ERROR = 3f
     private const val MISS = 1.3f // extra strokes after a failed attempt
+    /** Chance to jump over a hole: 3 % with a tenth of the full speed left, 1 in 4 with a third. */
+    private const val JUMP = 2.5f
     private const val SOFT_COST = 0.6f
     private const val CARPET_COST = 0.25f
     private const val CARPET_DOUBT = 0.006f

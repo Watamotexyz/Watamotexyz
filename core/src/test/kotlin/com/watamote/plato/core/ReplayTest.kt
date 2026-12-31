@@ -27,23 +27,21 @@ class ReplayTest {
             val file = File(parts[0])
             val image = ImageIO.read(file)
             val full = image.getRGB(0, 0, image.width, image.height, null, 0, image.width)
-            val started = System.currentTimeMillis()
             val frame = Frame.downscale(full, image.width, image.height)
             val turn = SceneDetector.detectTurn(frame)
             val color = parts.getOrNull(1)?.let { it.toInt(16) or (0xff shl 24) } ?: turn?.ballColor
-            val scene = SceneDetector.detect(frame, color)
-            val plan = scene?.let { ShotPlanner.plan(it) }
-            val millis = System.currentTimeMillis() - started
+            val (scene, reading) = timed { SceneDetector.detect(frame, color) }
+            val (plan, planning) = timed { scene?.let { ShotPlanner.plan(it) } }
 
             val scale = image.width / Frame.WORK_WIDTH.toFloat()
-            println("== ${file.name}: ${millis} ms")
+            println("== ${file.name}: read in $reading ms, planned in $planning ms")
             println("turn=${turn != null} badge=${turn?.ballColor?.let { Integer.toHexString(it) }}")
             println("arena=${scene?.arena?.let { "${it.minX},${it.minY}..${it.maxX},${it.maxY}" }}")
             println("ball=${scene?.ball?.full(scale)} holes=${scene?.holes?.map { it.full(scale) }}")
             println("portals=${scene?.portals?.map { it.full(scale) }} pushes=${scene?.pushes?.map { "%.0f".format(Math.toDegrees(kotlin.math.atan2(-it.y, it.x).toDouble())) }} ground=${scene?.ground}")
             println(
                 "plan: ${plan?.ending} bounces=${plan?.bounces} chance=${plan?.chance} reach=${plan?.reach} " +
-                    "force=${plan?.let { PowerModel().percentFor(scene.ground, it.reach) }?.roundToInt()}% " +
+                    "force=${plan?.let { PowerModel().percentFor(scene!!.ground, it.reach) }?.roundToInt()}% " +
                     "path=${plan?.shot?.map { it.full(scale) }} uncertainFrom=${plan?.uncertainFrom}"
             )
             val aim = scene?.ball?.let { AimReader.read(frame, it) }
@@ -97,5 +95,18 @@ class ReplayTest {
             IntArray(points.size) { (points[it].y * scale).toInt() },
             points.size
         )
+    }
+
+    /** Best of three: the first run also pays for the compilation. */
+    private fun <T> timed(work: () -> T): Pair<T, Long> {
+        var best = Long.MAX_VALUE
+        var result: T
+        var runs = 0
+        do {
+            val started = System.nanoTime()
+            result = work()
+            best = minOf(best, (System.nanoTime() - started) / 1_000_000)
+        } while (++runs < 3)
+        return result to best
     }
 }

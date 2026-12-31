@@ -16,8 +16,10 @@ android {
     }
 
     buildTypes {
+        // The one to install: much faster than debug. Same key, so it updates earlier versions.
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
         }
         debug {
             isMinifyEnabled = false

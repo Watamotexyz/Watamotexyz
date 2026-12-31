@@ -194,8 +194,8 @@ object SceneDetector {
             inside[it] && !Palette.isFloor(c) && !Palette.isBrick(c) && sameBallColor(c, color)
         }
         // The star rolls to the edge of the ball: without it the ball would look like a crescent.
-        val near = Grid.distance(body, w, h)
-        val mask = BooleanArray(w * h) { body[it] || near[it] <= 4 * 3 && inside[it] && Palette.isBallStar(f.pixels[it]) }
+        val near = Grid.dilate(body, w, h, 4)
+        val mask = BooleanArray(w * h) { body[it] || near[it] && inside[it] && Palette.isBallStar(f.pixels[it]) }
         // A red player's ball could be confused with the hole flags; other colors cannot.
         val flags = if (isFlagLike(color)) holes else emptyList()
         return Grid.blobs(Grid.close(mask, w, h, 2), w, h, 60)

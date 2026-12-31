@@ -63,16 +63,17 @@ class PowerModel private constructor(
     }
 
     private fun fit(ground: Ground): Pair<Float, Float> {
+        val level = defaultLevel(ground)
         // A ground never played on borrows what was learned on the others.
-        val own = shots[ground].orEmpty().ifEmpty { shots.values.flatten() }
+        val known = if (learned(ground) > 0) listOf(ground) else shots.keys.toList()
         var s1 = NOISE / (LEVEL_DOUBT * LEVEL_DOUBT)
         var sx = 0f
         var sxx = NOISE / (SLOPE_DOUBT * SLOPE_DOUBT)
-        var sy = s1 * DEFAULT_LEVEL
+        var sy = s1 * level
         var sxy = sxx * DEFAULT_SLOPE
-        for ((percent, distance) in own) {
+        for (g in known) for ((percent, distance) in shots.getValue(g)) {
             val x = ln(percent / 50f)
-            val y = ln(distance)
+            val y = ln(distance) + level - defaultLevel(g)
             s1 += 1f
             sx += x
             sxx += x * x
@@ -89,10 +90,14 @@ class PowerModel private constructor(
     } + ";BELT:" + belts.joinToString(",")
 
     companion object {
-        /** 69 % rolled about 495 frame pixels on ice, nothing lost on rebounds. */
-        private val DEFAULT_LEVEL = ln(495f * 50f / 69f)
+        /**
+         * 69 % rolled about 495 frame pixels on ice, nothing lost on rebounds. The other grounds
+         * were not measured yet, only assumed a bit slower.
+         */
+        private fun defaultLevel(ground: Ground) =
+            ln(495f * 50f / 69f * if (ground == Ground.ICE) 1f else 0.8f)
+
         private const val DEFAULT_SLOPE = 1f
-        val DEFAULT_RANGE = 495f * 100f / 69f
         const val DEFAULT_BELT = 50f // never measured yet
         private const val NOISE = 0.01f // variance of one observation, about 10 %
         private const val LEVEL_DOUBT = 0.4f

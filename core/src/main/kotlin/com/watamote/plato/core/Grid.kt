@@ -1,5 +1,7 @@
 package com.watamote.plato.core
 
+import kotlin.math.abs
+
 /** A 4-connected region of a mask, with its bounding box and centroid. */
 class Blob(
     val pixels: IntArray,
@@ -45,21 +47,81 @@ object Grid {
         return d
     }
 
-    fun dilate(mask: BooleanArray, w: Int, h: Int, radius: Int): BooleanArray {
-        val d = distance(mask, w, h)
-        return BooleanArray(w * h) { d[it] <= radius * 3 }
-    }
+    /** The cells whose [distance] is at most [limit]; much faster for the small limits used here. */
+    fun within(mask: BooleanArray, w: Int, h: Int, limit: Int) = unpack(grow(pack(mask, w, h), w, h, limit), w, h)
 
-    fun erode(mask: BooleanArray, w: Int, h: Int, radius: Int): BooleanArray {
-        val d = distance(BooleanArray(w * h) { !mask[it] }, w, h)
-        return BooleanArray(w * h) { d[it] > radius * 3 }
-    }
+    fun dilate(mask: BooleanArray, w: Int, h: Int, radius: Int) = within(mask, w, h, radius * 3)
+
+    fun erode(mask: BooleanArray, w: Int, h: Int, radius: Int) =
+        unpack(shrink(pack(mask, w, h), w, h, radius * 3), w, h)
 
     fun close(mask: BooleanArray, w: Int, h: Int, radius: Int) =
-        erode(dilate(mask, w, h, radius), w, h, radius)
+        unpack(shrink(grow(pack(mask, w, h), w, h, radius * 3), w, h, radius * 3), w, h)
 
     fun open(mask: BooleanArray, w: Int, h: Int, radius: Int) =
-        dilate(erode(mask, w, h, radius), w, h, radius)
+        unpack(grow(shrink(pack(mask, w, h), w, h, radius * 3), w, h, radius * 3), w, h)
+
+    // Masks packed 64 cells to a word, each row starting a new word.
+
+    private fun stride(w: Int) = (w + 63) / 64
+
+    private fun pack(mask: BooleanArray, w: Int, h: Int): LongArray {
+        val stride = stride(w)
+        val words = LongArray(stride * h)
+        for (y in 0 until h) for (k in 0 until stride) {
+            var word = 0L
+            for (x in minOf(w, k * 64 + 64) - 1 downTo k * 64) word = (word shl 1) or (if (mask[y * w + x]) 1L else 0L)
+            words[y * stride + k] = word
+        }
+        return words
+    }
+
+    private fun unpack(words: LongArray, w: Int, h: Int): BooleanArray {
+        val stride = stride(w)
+        val mask = BooleanArray(w * h)
+        for (y in 0 until h) for (k in 0 until stride) {
+            var word = words[y * stride + k]
+            if (word == 0L) continue
+            for (x in k * 64 until minOf(w, k * 64 + 64)) {
+                if (word and 1L != 0L) mask[y * w + x] = true
+                word = word ushr 1
+            }
+        }
+        return mask
+    }
+
+    private fun shrink(words: LongArray, w: Int, h: Int, limit: Int) = not(grow(not(words, w), w, h, limit), w)
+
+    private fun not(words: LongArray, w: Int): LongArray {
+        val stride = stride(w)
+        val last = -1L ushr (stride * 64 - w)
+        return LongArray(words.size) { words[it].inv() and if (it % stride == stride - 1) last else -1L }
+    }
+
+    private fun grow(words: LongArray, w: Int, h: Int, limit: Int): LongArray {
+        val stride = stride(w)
+        val out = LongArray(words.size)
+        var wide = words
+        // Row by row, the cells around one that is set: [reach] to each side, [dy] rows away.
+        for (reach in 0..limit / 3) {
+            if (reach > 0) wide = widen(wide, stride)
+            for (dy in -limit / 3..limit / 3) {
+                val far = abs(dy)
+                fun chamfer(dx: Int) = 3 * maxOf(dx, far) + minOf(dx, far)
+                if (chamfer(reach) > limit || chamfer(reach + 1) <= limit) continue
+                for (i in maxOf(0, -dy) * stride until minOf(h, h - dy) * stride) out[i] = out[i] or wide[i + dy * stride]
+            }
+        }
+        return out
+    }
+
+    /** One more cell on both sides. */
+    private fun widen(words: LongArray, stride: Int) = LongArray(words.size) {
+        val word = words[it]
+        val before = if (it % stride > 0) words[it - 1] ushr 63 else 0L
+        val after = if (it % stride < stride - 1) words[it + 1] shl 63 else 0L
+        word or (word shl 1) or (word ushr 1) or before or after
+    }
 
     fun blobs(mask: BooleanArray, w: Int, h: Int, minArea: Int = 1): List<Blob> {
         val seen = BooleanArray(w * h)

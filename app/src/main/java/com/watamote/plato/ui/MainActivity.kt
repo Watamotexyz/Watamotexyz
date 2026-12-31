@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import com.watamote.plato.HelperService
+import com.watamote.plato.R
 import com.watamote.plato.databinding.ActivityMainBinding
 
 class MainActivity : AppCompatActivity() {
@@ -27,6 +28,7 @@ class MainActivity : AppCompatActivity() {
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
             HelperService.start(this, result.resultCode, result.data!!)
             updateStatus(true)
+            openPlato()
         }
     }
 
@@ -37,7 +39,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnOverlay.setOnClickListener { requestOverlayPermission() }
         binding.btnNotif.setOnClickListener { requestNotifPermission() }
-        binding.btnStart.setOnClickListener { startCaptureFlow() }
+        binding.btnStart.setOnClickListener { if (HelperService.isRunning) openPlato() else startCaptureFlow() }
         binding.btnStop.setOnClickListener {
             HelperService.stop(this)
             updateStatus(false)
@@ -55,7 +57,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnOverlay.text = if (Settings.canDrawOverlays(this)) {
             "Overlay: autorisé"
         } else {
-            getString(com.watamote.plato.R.string.permission_overlay)
+            getString(R.string.permission_overlay)
         }
 
         val notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -64,15 +66,23 @@ class MainActivity : AppCompatActivity() {
         } else true
         binding.btnNotif.isEnabled = !notifGranted
         binding.btnNotif.text = if (notifGranted) "Notifications: autorisées" else getString(
-            com.watamote.plato.R.string.permission_notif
+            R.string.permission_notif
         )
     }
 
+    private fun platoIntent() = packageManager.getLaunchIntentForPackage("com.plato.android")
+
+    private fun openPlato() {
+        platoIntent()?.let { startActivity(it) }
+    }
+
     private fun updateStatus(running: Boolean) {
+        binding.btnStart.setText(if (running) R.string.open_plato else R.string.start)
+        binding.btnStart.isEnabled = !running || platoIntent() != null
         binding.status.text = if (running) {
-            getString(com.watamote.plato.R.string.status_running)
+            getString(R.string.status_running)
         } else {
-            getString(com.watamote.plato.R.string.status_idle)
+            getString(R.string.status_idle)
         }
     }
 

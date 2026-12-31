@@ -168,6 +168,8 @@ class PlannerTest {
         assertTrue("$before then $after", after > before * 1.15f)
         assertEquals(200f, PowerModel.load(power.save()).reach(Ground.ICE, 40f), 12f)
         assertFalse("nonsense is ignored", power.learn(Ground.ICE, 90f, 25f))
+        // What was learned on ice also tells something about grass, until it is played on.
+        assertEquals(160f, power.reach(Ground.GRASS, 40f), 10f)
         assertEquals(PowerModel().belt, PowerModel.load("").belt, 0.01f)
     }
 
