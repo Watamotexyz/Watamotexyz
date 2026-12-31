@@ -168,8 +168,9 @@ class BankrollGame(host: Host) : Game(host) {
         val a = advice ?: return
         val alone = hands.ready && !hands.gaveUp
         val (title, why) = describe(now, a, alone)
+        val trouble = hands.trouble
         val hint = when {
-            host.options.playsAlone && !hands.ready -> "Pour que je joue seul, ouvre Plato Helper"
+            trouble != null -> trouble
             hands.ready && hands.gaveUp -> "Je n'arrive pas à toucher : à toi de jouer"
             alone && isManual -> "$why, sinon je lance"
             else -> why

@@ -85,6 +85,7 @@ class HelperService : Service() {
             onButtonMoved = { area -> worker.post { watcher.onButtonMoved(area) } }
         ).apply { setPlaysAlone(options.playsAlone) }
         watcher.start()
+        if (options.playsAlone) Hand.prepare(this)
         running = this
         return START_NOT_STICKY
     }

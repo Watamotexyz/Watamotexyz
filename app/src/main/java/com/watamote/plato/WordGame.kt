@@ -116,16 +116,21 @@ class WordGame(host: Host) : Game(host) {
         draw()
     }
 
-    private val isAlone get() = host.options.playsAlone && Hand.isReady(host.context) && failures < MAX_FAILURES
+    private val isAlone get() = host.options.playsAlone && trouble == null && failures < MAX_FAILURES
+    private val trouble get() = Hand.trouble(host.context, host.options)
+    /** The last one that was shown. */
+    private var shownTrouble: String? = null
 
     private fun draw() {
         val g = grid ?: return
         val all = solver ?: return
         val now = word
         val left = all.words.size
+        val trouble = trouble
+        shownTrouble = trouble
         val hint = when {
             now == null -> "Il n'y a plus rien à trouver"
-            host.options.playsAlone && !Hand.isReady(host.context) -> "Pour que je joue seul, ouvre Plato Helper"
+            trouble != null -> trouble
             host.options.playsAlone && !isAlone -> "Je n'arrive pas à tracer : à toi de jouer"
             else -> "+${now.points} point${if (now.points > 1) "s" else ""}" + (if (now.isSure) "" else " (mot rare)") + " · encore ${left - 1}"
         }
@@ -179,7 +184,9 @@ class WordGame(host: Host) : Game(host) {
             if (now != null && trace.size == now.path.size && trace.containsAll(now.path)) return played(now, touched)
             if (wasEmpty) draw()
         }
-        if (isAlone && lit.isEmpty()) playAlone(g)
+        if (trouble != shownTrouble) draw()
+        // Paused by the phone, it can also come back.
+        if (lit.isEmpty() && (isAlone || host.options.playsAlone && Hand.isPaused)) playAlone(g)
     }
 
     /** The finger went through the whole word: no need to wait to show the next one. */
@@ -224,6 +231,7 @@ class WordGame(host: Host) : Game(host) {
         val now = word ?: return
         val time = SystemClock.uptimeMillis()
         if (time < playAt) return
+        if (Hand.isPaused) tries = 0
         if (tries >= MAX_TRIES) {
             failures++
             return postpone()

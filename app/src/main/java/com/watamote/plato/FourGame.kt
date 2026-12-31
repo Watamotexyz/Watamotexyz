@@ -89,11 +89,12 @@ class FourGame(host: Host) : Game(host) {
 
     private fun draw(pieces: FourBoard, a: FourAdvice) {
         val grid = grid ?: return
+        val trouble = hands.trouble
         val (title, detail) = describe(a, hands.ready && !hands.gaveUp)
         val content = OverlayContent(
             title = title,
             subtitle = when {
-                host.options.playsAlone && !hands.ready -> "Pour que je joue seul, ouvre Plato Helper"
+                trouble != null -> trouble
                 hands.ready && hands.gaveUp -> "Je n'arrive pas à toucher : joue colonne ${a.column + 1}"
                 else -> detail
             },

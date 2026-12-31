@@ -7,10 +7,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
+import android.graphics.PointF
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -56,6 +58,7 @@ class MainActivity : AppCompatActivity() {
             prepareHand()
         }
         binding.noteAlone.setOnClickListener { prepareHand() }
+        binding.btnTest.setOnClickListener { if (!isTesting) startTest() else if (wasTaken) endTest(R.string.test_good) }
         if (savedInstanceState == null) answer(intent)
     }
 
@@ -102,6 +105,7 @@ class MainActivity : AppCompatActivity() {
                 else -> R.string.alone_ready
             }
         )
+        binding.btnTest.visibility = if (alone && hand == Hand.State.READY) View.VISIBLE else View.GONE
         val isWaiting = alone && hand != Hand.State.READY
         binding.noteAlone.setTextColor(getColor(if (isWaiting) R.color.warning else R.color.primary))
     }
@@ -118,6 +122,42 @@ class MainActivity : AppCompatActivity() {
                 .setPositiveButton(android.R.string.ok, null)
                 .show()
         }
+    }
+
+    // The button must be touched by Plato Auto, without the user.
+    private var isTesting = false
+    @Volatile private var wasTaken = false
+    private val giveUp = Runnable {
+        endTest(R.string.test)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.test_failed)
+            .setMessage(getString(if (wasTaken) R.string.test_refused else R.string.test_paused) + getString(R.string.test_steps))
+            .setPositiveButton(R.string.battery) { _, _ ->
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${Hand.APP}")))
+            }
+            .setNegativeButton(R.string.accessibility) { _, _ -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            .show()
+    }
+
+    private fun startTest() {
+        isTesting = true
+        wasTaken = false
+        val button = binding.btnTest
+        button.setText(R.string.test_running)
+        val at = IntArray(2).also(button::getLocationOnScreen)
+        button.postDelayed(giveUp, TEST_MS)
+        Hand.touch(applicationContext, PointF(at[0] + button.width / 2f, at[1] + button.height / 2f)) { wasTaken = it }
+    }
+
+    private fun endTest(text: Int) {
+        isTesting = false
+        binding.btnTest.removeCallbacks(giveUp)
+        binding.btnTest.setText(text)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (isTesting) endTest(R.string.test)
     }
 
     private fun platoIntent() = packageManager.getLaunchIntentForPackage("com.plato.android")
@@ -174,6 +214,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val EXTRA_HAND = "prepare_hand"
+        private const val TEST_MS = 3000L
 
         /** From the menu above the game: come back here to say what is missing. */
         fun askForHand(context: Context) {

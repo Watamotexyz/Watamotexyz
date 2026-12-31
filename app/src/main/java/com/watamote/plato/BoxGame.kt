@@ -82,12 +82,13 @@ class BoxGame(host: Host) : Game(host) {
 
     private fun draw(now: BoxBoard, a: BoxAdvice) {
         val g = grid ?: return
+        val trouble = hands.trouble
         val (title, detail) = describe(a, hands.ready && !hands.gaveUp)
         val (from, to) = g.ends(a.line)
         val content = OverlayContent(
             title = title,
             subtitle = when {
-                host.options.playsAlone && !hands.ready -> "Pour que je joue seul, ouvre Plato Helper"
+                trouble != null -> trouble
                 hands.ready && hands.gaveUp -> "Je n'arrive pas à toucher : trace-le toi-même"
                 else -> detail
             },

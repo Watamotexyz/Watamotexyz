@@ -159,6 +159,8 @@ class Hands(private val host: Host) {
 
     /** Turned on by the user, and possible on this phone. */
     val ready get() = host.options.playsAlone && Hand.isReady(host.context)
+    /** To tell the user, or null. */
+    val trouble get() = Hand.trouble(host.context, host.options)
     val gaveUp get() = tries > MAX_TRIES
 
     fun newMove() {

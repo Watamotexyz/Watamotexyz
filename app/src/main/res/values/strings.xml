@@ -6,15 +6,24 @@
     <string name="open_plato">Ouvrir Plato</string>
     <string name="permission_overlay">Autoriser l\'affichage par-dessus les autres apps</string>
     <string name="permission_notif">Autoriser les notifications</string>
-    <string name="status_idle">Appuie sur Démarrer puis ouvre ta partie dans Plato\u00A0: Puissance 4, petits carrés, mini golf ou Bankroll. L\'aide apparaît toute seule à ton tour.</string>
+    <string name="status_idle">Appuie sur Démarrer puis ouvre ta partie dans Plato\u00A0: Puissance 4, petits carrés, mini golf, Bankroll ou boîte à mots. L\'aide apparaît toute seule à ton tour.</string>
     <string name="status_running">Actif. Retourne dans Plato, l\'aide apparaît à ton tour.\n\nBouton rond\u00A0: gris = pas ton tour, orange = je réfléchis, vert = à toi de jouer. Touche-le pour ouvrir le menu.</string>
     <string name="alone">Jouer tout seul</string>
     <string name="alone_off">Désactivé\u00A0: je montre quoi jouer, c\'est toi qui joues.</string>
-    <string name="alone_ready">Prêt\u00A0: à ton tour, je joue à ta place au Puissance 4, aux petits carrés et à Bankroll. Pour arrêter pendant la partie, touche le bouton rond.\n\nÀ garder pour les parties entre amis\u00A0: contre de vrais joueurs, c\'est de la triche et Plato pourrait bloquer ton compte.</string>
+    <string name="alone_ready">Prêt\u00A0: à ton tour, je joue à ta place au Puissance 4, aux petits carrés, à Bankroll et à la boîte à mots. Pour arrêter pendant la partie, touche le bouton rond.\n\nÀ garder pour les parties entre amis\u00A0: contre de vrais joueurs, c\'est de la triche et Plato pourrait bloquer ton compte.</string>
     <string name="alone_missing">Il manque la petite appli «\u00A0Plato Auto\u00A0». Touche ici.</string>
     <string name="alone_not_allowed">Il manque ton autorisation dans «\u00A0Plato Auto\u00A0». Touche ici.</string>
     <string name="hand_title">Il manque «\u00A0Plato Auto\u00A0»</string>
     <string name="hand_missing">Pour jouer à ta place, j\'ai besoin d\'une petite appli à part, «\u00A0Plato Auto\u00A0», qui touche l\'écran.\n\nInstalle le fichier plato-auto.apk, ouvre-la une fois pour l\'autoriser, puis reviens ici.\n\nSans elle, tout le reste fonctionne\u00A0: je te montre quoi jouer.</string>
+    <string name="test">Tester le toucher automatique</string>
+    <string name="test_running">Je touche ce bouton tout seul…</string>
+    <string name="test_good">Ça marche\u00A0: je sais toucher l\'écran</string>
+    <string name="test_failed">Plato Auto ne touche pas l\'écran</string>
+    <string name="test_paused">Ton téléphone a mis Plato Auto en pause pour économiser la batterie, même si l\'autorisation reste affichée «\u00A0activée\u00A0». (code\u00A01)</string>
+    <string name="test_refused">Plato Auto a bien reçu l\'ordre, mais le téléphone n\'a pas fait le toucher. (code\u00A02)</string>
+    <string name="test_steps">\n\n1. Touche «\u00A0Batterie\u00A0»\u00A0: active «\u00A0Démarrage automatique\u00A0», et mets l\'économiseur de batterie sur «\u00A0Aucune restriction\u00A0».\n\n2. Touche «\u00A0Accessibilité\u00A0»\u00A0: désactive Plato Auto, puis réactive-le.\n\n3. Reviens ici et teste encore.</string>
+    <string name="battery">Batterie</string>
+    <string name="accessibility">Accessibilité</string>
     <string name="channel_capture">Capture d\'écran</string>
     <string name="notif_capture_title">Analyse de Plato</string>
     <string name="notif_capture_text">Capture d\'écran active pour calculer le meilleur coup.</string>

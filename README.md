@@ -73,6 +73,12 @@ l'écran quand Plato Helper le lui demande : elle ne lit rien, n'a pas accès à
 les demandes des autres applis. Elle explique aussi comment donner l'autorisation si Android répond
 « Paramètre restreint ».
 
+Rien ne se passe ? Dans Plato Helper, « Tester le toucher automatique » dit si Plato Auto répond.
+Certains téléphones (Xiaomi, Redmi...) la mettent en pause pour économiser la batterie, même si
+l'autorisation reste affichée « activée » : dans la fiche de l'appli, activer « Démarrage
+automatique » et choisir « Aucune restriction » pour la batterie, puis désactiver et réactiver
+l'autorisation.
+
 À garder pour les parties entre amis : contre de vrais joueurs c'est de la triche, et Plato
 pourrait bloquer le compte.
 
