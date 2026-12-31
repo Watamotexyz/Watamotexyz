@@ -118,6 +118,8 @@ class Overlay(
 
     /** Plays in place of the user, without touching our own button by mistake. */
     fun play(gesture: Gesture) {
+        // The phone would drop one of the two fingers.
+        if (bubble.isHeld) return
         closeMenu()
         when (gesture) {
             is Gesture.Touch -> gesture.places.firstOrNull(::isFree)?.let { Hand.touch(context, it) }
@@ -125,6 +127,7 @@ class Overlay(
             is Gesture.Slide ->
                 if (isFree(gesture.from)) Hand.slide(context, gesture.from, gesture.to)
                 else if (isFree(gesture.to)) Hand.slide(context, gesture.to, gesture.from)
+            is Gesture.Path -> if (isFree(gesture.points[0])) Hand.follow(context, gesture.points, gesture.millis)
         }
     }
 

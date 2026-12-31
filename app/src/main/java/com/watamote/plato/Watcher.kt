@@ -33,7 +33,7 @@ class Watcher(
     override var timing = ""
         private set
 
-    private val games = listOf(FourGame(this), BoxGame(this), GolfGame(this), BankrollGame(this))
+    private val games = listOf(FourGame(this), BoxGame(this), GolfGame(this), WordGame(this), BankrollGame(this))
     /** The one on screen, or the last one that was: the others are looked for after it. */
     @Volatile private var game: Game = games[0]
     private var mode = Mode.WAITING
@@ -99,18 +99,21 @@ class Watcher(
         when {
             mode == Mode.ASKING -> reset()
             expectsTap -> recompute()
-            else -> {
-                val alone = options.playsAlone
-                val items = listOf(MenuView.Item("Jouer tout seul : " + if (alone) "OUI" else "NON", alone, ::switchPlaysAlone)) +
-                    game.choices() + listOf(
-                    MenuView.Item("Recalculer") { worker.post(::recompute) },
-                    MenuView.Item(if (debug) "Cacher la détection" else "Voir ce qui est détecté", debug) {
-                        worker.post(::onBubbleLongPress)
-                    }
-                )
-                ui { showMenu(items) }
-            }
+            mode == Mode.PLAYING && game.canSkip -> guarded { game.skip() }
+            else -> showMenu()
         }
+    }
+
+    private fun showMenu() {
+        val alone = options.playsAlone
+        val items = listOf(MenuView.Item("Jouer tout seul : " + if (alone) "OUI" else "NON", alone, ::switchPlaysAlone)) +
+            game.choices() + listOf(
+            MenuView.Item("Recalculer") { worker.post(::recompute) },
+            MenuView.Item(if (debug) "Cacher la détection" else "Voir ce qui est détecté", debug) {
+                worker.post(::switchDebug)
+            }
+        )
+        ui { showMenu(items) }
     }
 
     fun onMenu(isOpen: Boolean) {
@@ -123,6 +126,10 @@ class Watcher(
     }
 
     fun onBubbleLongPress() {
+        if (mode == Mode.PLAYING && game.canSkip) showMenu() else switchDebug()
+    }
+
+    private fun switchDebug() {
         debug = !debug
         recompute()
     }

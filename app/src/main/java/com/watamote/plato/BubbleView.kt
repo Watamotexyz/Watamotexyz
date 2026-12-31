@@ -59,6 +59,9 @@ class BubbleView(
     private var lastY = 0f
     private var moved = false
     private var longPressed = false
+    /** There is a finger on it. */
+    var isHeld = false
+        private set
     private val longPress = Runnable {
         longPressed = true
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -81,6 +84,7 @@ class BubbleView(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        isHeld = event.actionMasked != MotionEvent.ACTION_UP && event.actionMasked != MotionEvent.ACTION_CANCEL
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 lastX = event.rawX

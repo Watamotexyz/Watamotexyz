@@ -82,5 +82,5 @@ internal object OpenSans {
     )
 
     /** How dark each square is, from 0 (written as a dot) to f, row by row. */
-    private fun picture(cells: String) = Ink.normalized(FloatArray(cells.length) { if (cells[it] == '.') 0f else cells[it].digitToInt(16) / 15f })
+    internal fun picture(cells: String) = Ink.normalized(FloatArray(cells.length) { if (cells[it] == '.') 0f else cells[it].digitToInt(16) / 15f })
 }

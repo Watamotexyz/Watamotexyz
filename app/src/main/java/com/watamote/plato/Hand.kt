@@ -45,6 +45,9 @@ object Hand {
     fun slide(context: Context, from: PointF, to: PointF) =
         draw(context, floatArrayOf(from.x, from.y, to.x, to.y), SLIDE_MS)
 
+    fun follow(context: Context, points: List<PointF>, millis: Long) =
+        draw(context, points.flatMap { listOf(it.x, it.y) }.toFloatArray(), millis)
+
     /** The answer only says that the order was taken: what happened shows on the screen. */
     private fun draw(context: Context, points: FloatArray, millis: Long) {
         if (context.packageManager.checkSignatures(context.packageName, APP) != PackageManager.SIGNATURE_MATCH) return

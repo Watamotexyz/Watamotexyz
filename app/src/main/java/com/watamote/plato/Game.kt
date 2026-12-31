@@ -103,6 +103,11 @@ abstract class Game(protected val host: Host) {
     /** What only this game adds to the menu of the round button. Main thread. */
     open fun choices(): List<MenuView.Item> = emptyList()
 
+    /** Whether a tap on our button asks for another advice instead of the menu. */
+    open val canSkip get() = false
+
+    open fun skip() = Unit
+
     /** Before the first game, on another thread: nothing is slower than what was never done. */
     open fun warmUp() = Unit
 
@@ -114,6 +119,8 @@ sealed interface Gesture {
     /** One of these places, the first that can be touched. */
     class Touch(val places: List<PointF>) : Gesture
     class Slide(val from: PointF, val to: PointF) : Gesture
+    /** Through all these points, without lifting the finger. */
+    class Path(val points: List<PointF>, val millis: Long) : Gesture
 }
 
 /** Notices that the board under our drawing is gone, even when it is my turn again in another game. */

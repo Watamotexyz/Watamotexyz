@@ -27,5 +27,7 @@ tasks.test {
     systemProperty("plato.skins", providers.gradleProperty("plato.skins").getOrElse(""))
     // -Pplato.show=yes prints what is misread in them.
     providers.gradleProperty("plato.show").orNull?.let { systemProperty("plato.show", it) }
+    // -Pplato.words=shot.png,... replays real screenshots of the word game.
+    systemProperty("plato.words", providers.gradleProperty("plato.words").getOrElse(""))
     testLogging { showStandardStreams = true }
 }

@@ -33,6 +33,7 @@ class OverlayContent(
     val four: FourDrawing? = null,
     val box: BoxDrawing? = null,
     val bank: BankDrawing? = null,
+    val word: WordDrawing? = null,
     val debug: Bitmap? = null,
     val debugScale: Float = 1f,
     /** Small lines at the bottom, to check what was measured. */
@@ -93,6 +94,9 @@ class BankDrawing(
     class Landing(val at: PointF, val die: Int, val name: String, val text: String, val mood: Mood)
 }
 
+/** A word to draw with the finger: the middle of its tiles, in order. */
+class WordDrawing(val path: List<PointF>, val radius: Float)
+
 class OverlayView(context: Context) : View(context) {
 
     var content = OverlayContent()
@@ -139,6 +143,8 @@ class OverlayView(context: Context) : View(context) {
     private val pick = fill(green)
     private val linkShadow = stroke(dark, 1f)
     private val link = stroke(Color.rgb(0, 190, 70), 1f)
+    private val wordLink = stroke(Color.rgb(25, 95, 255), 1f)
+    private val wordArrow = fill(Color.rgb(25, 95, 255))
     private val panel = fill(Color.argb(195, 0, 0, 0))
     private val title = text(20f).apply { isFakeBoldText = true }
     private val subtitle = text(13f).apply { color = Color.rgb(225, 225, 225) }
@@ -164,6 +170,7 @@ class OverlayView(context: Context) : View(context) {
         c.four?.let { drawFour(canvas, it) }
         c.box?.let { drawBox(canvas, it) }
         c.bank?.let { drawBank(canvas, it) }
+        c.word?.let { drawWord(canvas, it) }
         for ((i, note) in c.notes.asReversed().withIndex()) {
             drawNote(canvas, centerX, location[1] + height - sp(70f + 15f * i), note)
         }
@@ -247,6 +254,47 @@ class OverlayView(context: Context) : View(context) {
         link.strokeWidth = b.pitch * 0.042f
         canvas.drawRoundRect(around, r, r, linkShadow)
         canvas.drawRoundRect(around, r, r, link)
+    }
+
+    /** Around the tiles and between them: what is on them must stay visible, for the player and for WordDetector. */
+    private fun drawWord(canvas: Canvas, w: WordDrawing) {
+        val r = w.radius
+        for ((i, p) in w.path.withIndex()) {
+            linkShadow.strokeWidth = r * 0.2f
+            canvas.drawCircle(p.x, p.y, r * 1.07f, linkShadow)
+            val ring = if (i == 0) link else wordLink
+            ring.strokeWidth = r * 0.13f
+            canvas.drawCircle(p.x, p.y, r * 1.07f, ring)
+        }
+        for ((a, b) in w.path.zipWithNext()) {
+            val angle = atan2(b.y - a.y, b.x - a.x)
+            fun at(distance: Float, side: Float) = PointF(
+                a.x + distance * cos(angle) - side * sin(angle), a.y + distance * sin(angle) + side * cos(angle)
+            )
+            val end = hypot(b.x - a.x, b.y - a.y) - r * 0.97f
+            val arrow = Path().apply {
+                val corners = listOf(
+                    at(r * 0.97f, r * 0.15f), at(end - r * 0.5f, r * 0.15f), at(end - r * 0.5f, r * 0.42f), at(end, 0f),
+                    at(end - r * 0.5f, -r * 0.42f), at(end - r * 0.5f, -r * 0.15f), at(r * 0.97f, -r * 0.15f)
+                )
+                moveTo(corners[0].x, corners[0].y)
+                for (c in corners.drop(1)) lineTo(c.x, c.y)
+                close()
+            }
+            linkShadow.strokeWidth = r * 0.12f
+            canvas.drawPath(arrow, linkShadow)
+            canvas.drawPath(arrow, wordArrow)
+        }
+        // In which order: the start is green.
+        label.textSize = r * 0.42f
+        for ((i, p) in w.path.withIndex()) {
+            val x = p.x - r * 0.42f
+            val y = p.y + r * 0.95f
+            canvas.drawCircle(x, y, r * 0.33f, fill(dark))
+            canvas.drawCircle(x, y, r * 0.28f, if (i == 0) fill(link.color) else wordArrow)
+            canvas.drawText("${i + 1}", x, y + r * 0.15f, label)
+        }
+        label.textSize = sp(13f)
     }
 
     private fun drawBank(canvas: Canvas, b: BankDrawing) {
