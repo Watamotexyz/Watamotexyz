@@ -10,5 +10,6 @@ enum class GameKind(val title: String, @DrawableRes val icon: Int) {
     WORDS("Boîte à mots", R.drawable.game_words),
     BANKROLL("Bankroll", R.drawable.game_bankroll),
     OCHO("Ocho", R.drawable.game_ocho),
-    DOMINO("Dominos", R.drawable.game_domino)
+    DOMINO("Dominos", R.drawable.game_domino),
+    SPELLDOWN("Spelldown", R.drawable.game_spell)
 }

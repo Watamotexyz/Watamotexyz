@@ -1,6 +1,7 @@
 package com.watamote.plato
 
 import android.content.Context
+import com.watamote.plato.core.SpellLanguage
 import com.watamote.plato.core.WordLanguage
 
 /** What the user chose, shared by the main screen and the menu shown above the game. */
@@ -28,6 +29,17 @@ class Options(context: Context) {
         set(value) = saved.edit().putString("last_word_language", value.name).apply()
 
     private fun language(key: String) = saved.getString(key, null)?.let { name -> WordLanguage.entries.find { it.name == name } }
+
+    /** The language of the last game of Spelldown. */
+    var lastSpellLanguage: SpellLanguage
+        get() = saved.getString("last_spell_language", null).let { name -> SpellLanguage.entries.find { it.name == name } } ?: SpellLanguage.FRENCH
+        set(value) = saved.edit().putString("last_spell_language", value.name).apply()
+
+    /** Words that Spelldown does not know. */
+    fun refusedWords(language: SpellLanguage): Set<String> = saved.getStringSet("refused_${language.name}", null).orEmpty().toSet()
+
+    fun refuseWord(language: SpellLanguage, word: String) =
+        saved.edit().putStringSet("refused_${language.name}", refusedWords(language) + word).apply()
 
     /** What the games of Bankroll showed so far, see [com.watamote.plato.core.BankrollFacts]. */
     var bankrollPrices: String

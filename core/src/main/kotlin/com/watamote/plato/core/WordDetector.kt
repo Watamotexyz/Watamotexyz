@@ -152,12 +152,18 @@ object WordDetector {
         return text.toString()
     }
 
-    private fun letter(ink: Ink, s: Ink.Shape, font: List<FloatArray>, least: Float, dotted: Boolean = false): Char? {
+    /** How much a shape looks like each letter: 1 for the same picture. */
+    internal fun likeness(ink: Ink, s: Ink.Shape, font: List<FloatArray>): FloatArray {
         val scores = FloatArray(26) { -1f }
         for (above in 0..1) for (below in 0..1) {
             val seen = ink.cells((s.x0 + s.x1) / 2f, s.y0 - above * 0.5f, s.y1 + below * 0.5f, OpenSansLetters.COLUMNS, s)
             for (i in scores.indices) scores[i] = maxOf(scores[i], Ink.likeness(seen, font[i]))
         }
+        return scores
+    }
+
+    private fun letter(ink: Ink, s: Ink.Shape, font: List<FloatArray>, least: Float, dotted: Boolean = false): Char? {
+        val scores = likeness(ink, s, font)
         // The same bar: only the dot tells them apart.
         if (font === OpenSansLetters.SMALL) scores[if (dotted) 'l' - 'a' else 'i' - 'a'] = -1f
         val best = scores.indices.maxByOrNull { scores[it] }!!

@@ -61,6 +61,27 @@ marqués « mot rare », que toutes les listes n'ont pas. Listes utilisées : EN
 Letterpress (CC0) pour l'anglais, Letterpress (CC0) et
 [Grammalecte](https://grammalecte.net) 7.5 (MPL 2.0) pour le français.
 
+### Spelldown
+- lit les quatre grilles, les couleurs, les scores, le clavier et la langue (français, anglais ou
+  espagnol) ;
+- entoure en vert la grille à toucher et affiche le mot à écrire, puis numérote les touches dans
+  l'ordre : la suivante est en vert, et OK à la fin ;
+- choisit la grille et le mot ensemble : les points que le mot rapporte, moins ceux qu'il offre à
+  l'adversaire, qui voit les mêmes lettres. Le mot le plus probable n'est donc pas toujours le
+  meilleur : mieux vaut parfois ne rien dévoiler ;
+- pour le dernier mot, calcule ce qui donne le plus de chances de gagner selon l'avance ;
+- un mot que Plato refuse n'est plus proposé. Un appui long sur le portail donne un autre mot.
+
+Contre un joueur qui écrit toujours le mot le plus probable, elle gagne environ 7 parties simulées
+sur 10 ; la chance compte beaucoup dans ce jeu. Ce qui reste une supposition : les lettres répétées,
+colorées comme au Wordle, et la liste de mots, que Plato ne donne pas.
+
+Mots : ceux de la boîte à mots pour l'anglais et le français, Letterpress (CC0) pour l'espagnol ;
+[RLA-ES](https://github.com/sbosio/rla-es) (MPL 1.1), Grammalecte (MPL 2.0) et `dictionary-en` (MIT
+et BSD) pour reconnaître les formes simples ; `wordle-words` (MIT). Leur fréquence vient de
+[wordfreq](https://github.com/rspeer/wordfreq) 3.1.1, données sous licence CC BY-SA 4.0 : les poids
+des mots dans `spell_*.bin`, qui en sont tirés, gardent cette licence.
+
 ## Utilisation
 1. Installer l'APK (autoriser les sources inconnues).
 2. Ouvrir Plato Helper, accorder l'affichage par-dessus les autres applis et les notifications.
@@ -81,12 +102,14 @@ des mots, recalculer, arrêter. On peut aussi le déplacer.
   - `BoxDetector`, `BoxSolver` : petits carrés
   - `BankrollDetector`, `NumberReader`, `BankrollSolver`, `BankrollAdviser` : Bankroll
   - `WordDetector`, `WordDictionary`, `WordSolver` : boîte à mots
+  - `SpellDetector`, `SpellWords`, `SpellRiddle`, `SpellSolver` : Spelldown
   - `Brains`, `Budget` : calcul sur tous les cœurs du téléphone, en temps limité
 - `app/` : capture d'écran (`ScreenCapture`), affichage (`Overlay`, `OverlayView`), portail et menu
   (`BubbleView`, `PanelView`), suivi de la partie (`Watcher`), un fichier par jeu (`FourGame`,
-  `BoxGame`, `GolfGame`, `BankrollGame`, `WordGame`), service (`HelperService`).
+  `BoxGame`, `GolfGame`, `BankrollGame`, `WordGame`, `SpellGame`), service (`HelperService`).
 - `tools/four_book.py` : fabrique la table d'ouvertures `four_book.bin`.
 - `tools/word_lists.py` : fabrique les dictionnaires `words_en.bin` et `words_fr.bin`.
+- `tools/spell_lists.py` : fabrique les listes de mots de Spelldown, `spell_*.bin`.
 - `tools/portal.py` : dessine le portail, le ciel étoilé et l'icône.
 
 ```bash
@@ -96,4 +119,5 @@ des mots, recalculer, arrêter. On peut aussi le déplacer.
 ./gradlew :core:test -Pplato.replay=golf.png -Pplato.out=/tmp/sortie
 ./gradlew :core:test -Pplato.grids=puissance4.png,bankroll.png
 ./gradlew :core:test -Pplato.words=mots.png
+./gradlew :core:test -Pplato.spell=spelldown.png
 ```
