@@ -51,4 +51,9 @@ class Options(context: Context) {
             value.reverseSkips?.let { putBoolean("ocho_reverse_skips", it) }
             value.playsDrawn?.let { putBoolean("ocho_plays_drawn", it) }
         }.apply()
+
+    /** Whether the last game of dominoes was "all fives": nothing on the screen tells. */
+    var dominoFives: Boolean
+        get() = saved.getBoolean("domino_fives", false)
+        set(value) = saved.edit().putBoolean("domino_fives", value).apply()
 }

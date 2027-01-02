@@ -96,6 +96,16 @@ internal class Ink(val w: Int, val h: Int, private val ink: FloatArray) {
         return normalized(sum)
     }
 
+    /** Whether it is a thin line that leans to the right. */
+    fun isSlash(s: Shape): Boolean {
+        fun middle(y: Int): Float? {
+            val row = (s.x0 until s.x1).filter { shape[y * w + it] == s.id }
+            return if (row.isEmpty() || row.last() - row.first() > 0.42f * s.height) null else (row.first() + row.last()) / 2f
+        }
+        val rows = (1..5).map { middle(s.y0 + s.height * it / 6) ?: return false }
+        return rows.zipWithNext().all { (a, b) -> a - b > 0.02f * s.height } && rows.first() - rows.last() > 0.18f * s.height
+    }
+
     private fun touches(x: Int, y: Int, id: Int): Boolean {
         for (dy in -1..1) for (dx in -1..1) {
             if (x + dx in 0 until w && y + dy in 0 until h && shape[(y + dy) * w + x + dx] == id) return true

@@ -12,7 +12,7 @@ class GameSwitches(context: Context, attributes: AttributeSet?) : LinearLayout(c
 
     init {
         orientation = VERTICAL
-        for (kind in GameKind.entries - SOON) addView(MaterialSwitch(context).apply {
+        for (kind in GameKind.entries) addView(MaterialSwitch(context).apply {
             text = kind.title
             textSize = 16f
             minHeight = dp(42f)
@@ -25,9 +25,4 @@ class GameSwitches(context: Context, attributes: AttributeSet?) : LinearLayout(c
 
     private fun dp(value: Float) =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics).toInt()
-
-    private companion object {
-        /** Their help is not ready yet. */
-        val SOON = setOf(GameKind.DOMINO)
-    }
 }
