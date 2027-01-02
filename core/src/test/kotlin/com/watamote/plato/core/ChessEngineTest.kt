@@ -9,6 +9,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 import java.util.Random
+import java.util.concurrent.Executors
 
 /** With the real program, when `tools/build_stockfish.sh host` has built it for this computer. */
 class ChessEngineTest {
@@ -20,6 +21,9 @@ class ChessEngineTest {
     }
 
     private fun now() = System.nanoTime() / 1_000_000
+
+    private val background = Executors.newSingleThreadExecutor { Thread(it).apply { isDaemon = true } }
+    private fun brain() = ChessBrain(engine()) { background.execute(it) }
 
     @Test
     fun answers() {
@@ -68,7 +72,7 @@ class ChessEngineTest {
 
     @Test
     fun knowsWhatItWins() {
-        val brain = ChessBrain(engine()) { it() }
+        val brain = brain()
         // The knight takes the rook after a fork.
         val fork = brain.advise(ChessBoard.parse("r3k3/ppp2ppp/8/3N4/8/8/PPP2PPP/4K3 w - - 0 1")!!, 300)!!
         assertEquals("d5c7", Chess.text(fork.move))
@@ -82,7 +86,7 @@ class ChessEngineTest {
     /** Against a program that is already better than most people, with the time of a fast game. */
     @Test
     fun winsGames() {
-        val brain = ChessBrain(engine()) { it() }
+        val brain = brain()
         val other = ChessSearch()
         val random = Random(3)
         repeat(4) { game ->
@@ -104,7 +108,7 @@ class ChessEngineTest {
     /** From what the screen shows to the next move, as in the app. */
     @Test
     fun playsFromPictures() {
-        val brain = ChessBrain(engine()) { it() }
+        val brain = brain()
         val other = ChessSearch()
         val random = Random(8)
         for (me in listOf(Chess.WHITE, Chess.BLACK)) {
@@ -136,6 +140,48 @@ class ChessEngineTest {
                 time += 1000
             }
             assertTrue("$board", board.legalMoves().isEmpty() && board.isCheck && board.side == -me)
+        }
+        brain.close()
+    }
+
+    /** What they play is expected, and the answer to it is there at once. */
+    @Test
+    fun answersAreReady() {
+        val brain = brain()
+        val engine = engine()
+        val board = ChessBoard.start()
+        var ready = 0
+        var longest = 0L
+        for (i in 0 until 16) {
+            val move = brain.advise(board, 180)!!.move
+            board.play(move)
+            brain.expect(board)
+            Thread.sleep(900)
+            board.play(engine.think(board, 30)!!.moves[0])
+            val start = now()
+            val advice = brain.advise(board, 180)!!
+            val took = now() - start
+            assertTrue(advice.isStrong)
+            if (took < 15) ready++
+            longest = maxOf(longest, took)
+        }
+        assertTrue("$ready of 16, $longest ms", ready >= 10 && longest < 350)
+        brain.close()
+        engine.close()
+    }
+
+    /** A draw is not a win: somebody weaker has to go on. */
+    @Test
+    fun goesOnInsteadOfRepeating() {
+        val brain = brain()
+        // Both only move their kings to and fro, in a game that is even.
+        val board = ChessBoard.parse("6k1/pp3ppp/8/8/8/8/PP3PPP/6K1 w - - 0 1")!!
+        repeat(6) {
+            val move = brain.advise(board, 60)!!.move
+            board.play(move)
+            assertTrue("$board comes back", board.repetitions() == 0)
+            val back = board.legalMoves().filter { kotlin.math.abs(board[Chess.from(it)]) == Chess.KING }
+            board.play(back.first())
         }
         brain.close()
     }

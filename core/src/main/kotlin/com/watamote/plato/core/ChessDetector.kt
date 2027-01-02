@@ -25,8 +25,11 @@ class ChessGrid(val left: Float, val top: Float, val pitch: Float, val size: Int
  * @param marks the two squares that are colored: where the last piece came from and went to; or none
  * @param mySide the color at the bottom of the screen
  * @param unclear squares that something passes over, or with a piece that looks like no other
+ * @param covered squares under an arrow of our own drawing: something can be there and not be seen
  */
-class ChessSight(val squares: IntArray, val marks: List<Int>, val mySide: Int, val unclear: Set<Int> = emptySet()) {
+class ChessSight(
+    val squares: IntArray, val marks: List<Int>, val mySide: Int, val unclear: Set<Int> = emptySet(), val covered: Set<Int> = emptySet()
+) {
     val isSure get() = unclear.isEmpty()
     val isStart by lazy { squares.contentEquals(START) }
 
@@ -51,6 +54,21 @@ class ChessLooks internal constructor(
     /** Average color of the white ones and of the black ones; null for the usual set. */
     internal val colors: Pair<Int, Int>?
 ) {
+    /** What covers less than that of a square is none of them: half of the smallest one. */
+    internal val least: Float by lazy { maxOf(ChessDetector.LEAST, 0.45f * outlines.minOf { kind -> kind.minOf { it.sum() / it.size } }) }
+
+    /** The parts of a square where none of them goes, those nearest to each corner first. */
+    internal val free: List<IntArray> by lazy {
+        val n = ChessDetector.CELLS
+        (0..3).map { corner ->
+            val x0 = if (corner % 2 == 0) 0 else n - 1
+            val y0 = if (corner / 2 == 0) 0 else n - 1
+            (0 until n * n).filter { k -> outlines.all { kind -> kind.all { it[k] < 0.15f } } }
+                .filter { (it % n < n / 2) == (x0 == 0) && (it / n < n / 2) == (y0 == 0) }
+                .sortedBy { abs(it % n - x0) + abs(it / n - y0) }.toIntArray()
+        }
+    }
+
     companion object {
         val USUAL by lazy { ChessLooks(ChessPieces.OUTLINES, null) }
     }
@@ -63,7 +81,7 @@ object ChessDetector {
      * @param known where the board was the last time: that is much faster to check
      */
     fun find(f: Frame, known: ChessGrid? = null, size: Int = 8): ChessGrid? {
-        if (known != null && known.size == size && match(f, known.left, known.top, known.pitch, size) >= ENOUGH_AGAIN * size * size) return known
+        if (known != null && known.size == size && isThere(f, known)) return known
         var best: ChessGrid? = null
         var most = 0f
         var left = 0f
@@ -85,6 +103,9 @@ object ChessDetector {
         }
         return best?.let { adjust(f, it) }
     }
+
+    /** Whether a board that was found before still is at this place. The part of the screen around it is enough. */
+    fun isThere(f: Frame, g: ChessGrid) = match(f, g.left, g.top, g.pitch, g.size) >= ENOUGH_AGAIN * g.size * g.size
 
     /** How many of the squares have the color that they should have, near their corners; 0 when this is no board. */
     private fun match(f: Frame, left: Float, top: Float, pitch: Float, size: Int): Int {
@@ -171,13 +192,20 @@ object ChessDetector {
         return if (mine > 2 * theirs + 100) Chess.WHITE else if (theirs > 2 * mine + 100) Chess.BLACK else 0
     }
 
+    /** The part of a frame of [height] lines that [isLive] and [isMyTurn] need: then all but its last [BESIDE] lines count. */
+    fun under(g: ChessGrid, height: Int): Area {
+        val top = (g.bottom + UNDER).toInt()
+        return Area(0, top - BESIDE, Frame.WORK_WIDTH, minOf(height - BOTTOM, top + 90) + BESIDE)
+    }
+
     /**
      * Under the board, two arrows show the earlier moves. The one on the right only shines then.
-     * @param f the frame
+     * @param f the frame, or only what is [under] the board
+     * @param end the first line of it that does not count any more
      */
-    fun isLive(f: Frame, g: ChessGrid): Boolean {
-        val y0 = (g.bottom + 110).toInt().coerceAtMost(f.height)
-        for (y in y0 until minOf(f.height - 40, y0 + 90)) for (x in 278 until 302) {
+    fun isLive(f: Frame, g: ChessGrid, end: Int = f.height - BOTTOM): Boolean {
+        val y0 = (g.bottom + UNDER).toInt().coerceAtMost(f.height)
+        for (y in y0 until minOf(end, y0 + 90)) for (x in 278 until 302) {
             val c = f.at(x, y)
             if (minOf(c.red, c.green, c.blue) < 215) continue
             // The text of the button stops before it.
@@ -185,6 +213,18 @@ object ChessDetector {
             if (isArrow) return false
         }
         return true
+    }
+
+    /** Between these arrows, it is written on blue that it is my turn. That stays even under a notification. */
+    fun isMyTurn(f: Frame, g: ChessGrid, end: Int = f.height - BOTTOM): Boolean {
+        val y0 = (g.bottom + UNDER).toInt()
+        val y1 = minOf(end, y0 + 70)
+        var blue = 0
+        for (y in y0 until y1 step 2) for (x in 110 until 250 step 2) {
+            val c = f.at(x, y)
+            if (c.blue > 170 && c.green in 110..200 && c.red < 110) blue++
+        }
+        return blue > 0.3f * (y1 - y0) / 2 * 70
     }
 
     /**
@@ -220,41 +260,50 @@ object ChessDetector {
      * @param g the board, in pixels of [f]
      * @param side my color, or 0 to guess it from the pieces
      */
-    fun read(f: Frame, g: ChessGrid, side: Int, looks: ChessLooks = ChessLooks.USUAL): ChessSight? {
-        val cells = Parallel.map(64) { look(f, g, it) }
+    fun read(f: Frame, g: ChessGrid, side: Int, looks: ChessLooks = ChessLooks.USUAL): ChessSight? = ChessReader().read(f, g, side, looks)
+
+    /** Puts together what is on each square, row by row from the top left of the screen. */
+    internal fun sight(cells: List<Cell>, kinds: List<Kind?>, side: Int, looks: ChessLooks): ChessSight? {
         val taken = cells.filter { it.isTaken }
-        if (taken.size !in 2..32) return null
+        if (taken.size !in 2..MOST_TAKEN) return null
+        // There are never more than that: the faintest ones are something else.
+        val odd = taken.sortedBy { it.covered }.take(maxOf(0, taken.size - 32))
         // Two groups of colors: the lightest one is white.
         val (white, black) = looks.colors ?: groups(taken.map { it.color })
-        val pieces = Parallel.map(64) { i -> cells[i].takeIf { it.isTaken }?.let { recognize(it, looks.outlines) } }
         val unclear = HashSet<Int>()
-        val kinds = IntArray(64)
+        val pieces = IntArray(64)
         for ((i, cell) in cells.withIndex()) {
-            if (cell.isDoubtful) unclear.add(i)
-            val (kind, isClear) = pieces[i] ?: continue
-            if (!isClear) unclear.add(i)
+            if (cell.isDoubtful || cell in odd) unclear.add(i)
+            val kind = kinds[i] ?: continue
+            if (!kind.isClear) unclear.add(i)
             val toWhite = gap(cell.color, white)
             val toBlack = gap(cell.color, black)
             if (minOf(toWhite, toBlack) > 0.6f * maxOf(toWhite, toBlack)) unclear.add(i)
-            kinds[i] = if (toWhite < toBlack) kind else -kind
+            pieces[i] = if (toWhite < toBlack) kind.piece else -kind.piece
         }
-        val mine = if (side != 0) side else guessSide(kinds)
+        val mine = if (side != 0) side else guessSide(pieces)
         val squares = IntArray(64)
         fun square(i: Int) = if (mine > 0) Chess.square(i % 8, 7 - i / 8) else Chess.square(7 - i % 8, i / 8)
-        for (i in 0 until 64) squares[square(i)] = kinds[i]
-        return ChessSight(squares, marks(cells).map(::square), mine, unclear.mapTo(HashSet(), ::square))
+        for (i in 0 until 64) squares[square(i)] = pieces[i]
+        return ChessSight(
+            squares, marks(cells).map(::square), mine, unclear.mapTo(HashSet(), ::square),
+            cells.indices.filter { cells[it].isUnderArrow }.mapTo(HashSet(), ::square)
+        )
     }
 
+    /** What a piece looks like: [piece] is its kind, from the pawn to the king. */
+    internal class Kind(val piece: Int, val isClear: Boolean)
+
     /** The kind of a piece, and whether there is no doubt about it. */
-    private fun recognize(cell: Cell, outlines: List<List<FloatArray>>): Pair<Int, Boolean> {
+    internal fun recognize(cell: Cell, outlines: List<List<FloatArray>>): Kind {
         val closest = outlines.map { some -> some.map { it to cell.distance(it) }.minByOrNull { it.second }!! }
         val best = closest.indices.minByOrNull { closest[it].second }!!
         val (outline, away) = closest[best]
         // Some differ by a few parts only: then these are the ones that count.
         val isClear = closest.indices.all { other ->
-            other == best || closest[other].second - away > SURE * Cell.distance(outline, closest[other].first, 0, 0)
+            other == best || closest[other].second - away > SURE * Cell.distance(outline, closest[other].first, 0, 0, hidden = cell.hidden)
         }
-        return best + 1 to (isClear && away < 0.3f * outline.sum())
+        return Kind(best + 1, isClear && away < 0.3f * cell.seen(outline))
     }
 
     /**
@@ -291,31 +340,60 @@ object ChessDetector {
         val outline: FloatArray,
         /** Color of what is on it. */
         val color: Int,
-        val background: Int
+        val background: Int,
+        /** The parts that our own drawing hides, and why, or null: see [BoardCover.By]. */
+        val hidden: ByteArray? = null,
+        /** See [ChessLooks.least]. */
+        least: Float = LEAST,
+        /** Nothing can be told about it. */
+        isLost: Boolean = false
     ) {
-        private val covered = outline.sum() / outline.size
+        val covered = sum(outline) / (hidden?.count { it == VISIBLE } ?: outline.size).coerceAtLeast(1)
         private val height = (0 until CELLS).count { y -> (0 until CELLS).any { outline[y * CELLS + it] > 0.6f } }
 
-        /** A piece; not one of the dots that show where the chosen piece can go. */
-        val isTaken = covered > 0.085f && height > CELLS * 0.45f
+        /** A piece; neither one of the dots that show where the chosen piece can go, nor dark lines in the wood. */
+        val isTaken = !isLost && covered > least && height > CELLS * 0.45f
         /** Neither that nor an empty square: something passes over it. */
-        val isDoubtful = !isTaken && covered > 0.12f || covered > 0.75f
+        val isDoubtful = isLost || !isTaken && covered > maxOf(0.12f, 0.8f * least) || covered > 0.75f
+
+        /** An arrow of ours can hide a pawn there; what is only under a frame is seen well enough. */
+        val isUnderArrow = hidden != null && hidden.count { it == BoardCover.By.ARROW.ordinal.toByte() } > 0.06f * hidden.size
 
         /** With a piece that may be a bit aside. */
         fun distance(other: FloatArray): Float {
             var best = Float.MAX_VALUE
-            for (dy in -1..1) for (dx in -1..1) best = minOf(best, distance(outline, other, dx, dy, best))
+            for (dy in -1..1) for (dx in -1..1) best = minOf(best, distance(outline, other, dx, dy, best, hidden))
             return best
         }
 
+        /** How large the part of an outline is that our drawing leaves. */
+        fun seen(other: FloatArray): Float {
+            if (hidden == null) return other.sum()
+            var sum = 0f
+            for (k in other.indices) if (hidden[k] == VISIBLE) sum += other[k]
+            return sum
+        }
+
         companion object {
-            /** How many parts differ, or any number above [most]. */
-            fun distance(a: FloatArray, b: FloatArray, dx: Int, dy: Int, most: Float = Float.MAX_VALUE): Float {
+            const val VISIBLE: Byte = 0
+
+            private fun sum(outline: FloatArray): Float {
+                var sum = 0f
+                for (v in outline) sum += v
+                return sum
+            }
+
+            /** How many parts differ, or any number above [most]. What is [hidden] in [a] does not count. */
+            fun distance(a: FloatArray, b: FloatArray, dx: Int, dy: Int, most: Float = Float.MAX_VALUE, hidden: ByteArray? = null): Float {
                 var sum = 0f
                 for (y in 0 until CELLS) {
+                    val row = y + dy
+                    val isRow = row in 0 until CELLS
                     for (x in 0 until CELLS) {
-                        val at = if (x + dx in 0 until CELLS && y + dy in 0 until CELLS) a[(y + dy) * CELLS + x + dx] else 0f
-                        val gap = at - b[y * CELLS + x]
+                        val k = row * CELLS + x + dx
+                        val isInside = isRow && x + dx in 0 until CELLS
+                        if (hidden != null && isInside && hidden[k] != VISIBLE) continue
+                        val gap = (if (isInside) a[k] else 0f) - b[y * CELLS + x]
                         sum += gap * gap
                     }
                     if (sum > most) break
@@ -325,50 +403,110 @@ object ChessDetector {
         }
     }
 
-    internal fun look(f: Frame, g: ChessGrid, i: Int): Cell {
+    /**
+     * @param i the square, row by row from the top left of the screen
+     * @param looks the pieces, when they are known
+     * @param hidden what our own drawing hides of it, see [Cell.hidden]
+     */
+    internal fun look(f: Frame, g: ChessGrid, i: Int, looks: ChessLooks? = null, hidden: ByteArray? = null): Cell {
+        val smallest = looks?.least ?: LEAST
         val size = g.pitch * 0.9f / CELLS
         val x0 = g.left + (i % 8 + 0.05f) * g.pitch
         val y0 = g.top + (i / 8 + 0.05f) * g.pitch
         val darkest = IntArray(CELLS * CELLS)
-        val colors = IntArray(CELLS * CELLS) { k -> mean(f, x0 + k % CELLS * size, y0 + k / CELLS * size, size, darkest, k) }
+        val colors = IntArray(CELLS * CELLS)
+        means(f, x0, y0, size, colors, darkest)
         // No piece goes as far as the corners: between them, the empty square goes smoothly from one to the other.
-        val corners = (0..3).map { k ->
-            val x = if (k % 2 == 0) 0 else CELLS - 2
-            val y = if (k / 2 == 0) 0 else CELLS - 2
-            mix(listOf(y * CELLS + x, y * CELLS + x + 1, (y + 1) * CELLS + x, (y + 1) * CELLS + x + 1).map { colors[it] })
+        val corners = IntArray(4)
+        var known = 0
+        for (corner in 0..3) {
+            val color = if (hidden == null) corner(colors, corner) else corner(colors, hidden, (looks ?: ChessLooks.USUAL).free[corner]) ?: continue
+            corners[known++] = color
         }
-        val background = argb(middle(corners.map { it.red }), middle(corners.map { it.green }), middle(corners.map { it.blue }))
+        if (known == 0) return Cell(FloatArray(colors.size), 0, 0, hidden, smallest, isLost = true)
+        val background = middle(corners, known)
         // One of them may be hidden by something else.
-        val ends = corners.map { if (gap(it, background) < 90) it else background }
+        val ends = IntArray(4) { k -> if (known < 4 || gap(corners[k], background) >= 90) background else corners[k] }
+        val red = FloatArray(4) { ends[it].red.toFloat() }
+        val green = FloatArray(4) { ends[it].green.toFloat() }
+        val blue = FloatArray(4) { ends[it].blue.toFloat() }
         /** Whatever can be the edge of a piece, even a very thin line. */
         val isEdge = BooleanArray(colors.size)
-        val gaps = FloatArray(colors.size) { k ->
+        val gaps = FloatArray(colors.size)
+        var clear = 0
+        var sum = 0.0
+        for (k in colors.indices) {
+            if (hidden != null && hidden[k] != Cell.VISIBLE) {
+                // A piece may go on under the arrow; nothing is under the frame.
+                isEdge[k] = hidden[k] == BoardCover.By.ARROW.ordinal.toByte()
+                continue
+            }
             val x = (k % CELLS - 0.5f) / (CELLS - 2)
             val y = (k / CELLS - 0.5f) / (CELLS - 2)
             val c = colors[k]
-            fun there(part: (Int) -> Int) = ((1 - y) * ((1 - x) * part(ends[0]) + x * part(ends[1])) + y * ((1 - x) * part(ends[2]) + x * part(ends[3])))
-            val r = there { it.red }
-            val g = there { it.green }
-            val b = there { it.blue }
-            val shade = (c.red + c.green + c.blue) / (r + g + b + 1)
-            fun gap(s: Float) = abs(c.red - s * r) + abs(c.green - s * g) + abs(c.blue - s * b)
+            val r = (1 - y) * ((1 - x) * red[0] + x * red[1]) + y * ((1 - x) * red[2] + x * red[3])
+            val gr = (1 - y) * ((1 - x) * green[0] + x * green[1]) + y * ((1 - x) * green[2] + x * green[3])
+            val b = (1 - y) * ((1 - x) * blue[0] + x * blue[1]) + y * ((1 - x) * blue[2] + x * blue[3])
+            val shade = (c.red + c.green + c.blue) / (r + gr + b + 1)
             // Wood has lighter and darker lines, and the frame of the board throws a shadow on it.
-            val gap = gap(shade.coerceIn(0.93f, 1.07f))
-            isEdge[k] = gap > 45 || r + g + b - darkest[k] > 130
+            val near = shade.coerceIn(0.93f, 1.07f)
+            val gap = abs(c.red - near * r) + abs(c.green - near * gr) + abs(c.blue - near * b)
+            isEdge[k] = gap > 45 || r + gr + b - darkest[k] > 130
             val isNearSide = i % 8 == 0 && x < 0.1f || i % 8 == 7 && x > 0.9f || i / 8 == 0 && y < 0.1f || i / 8 == 7 && y > 0.9f
-            if (isNearSide) gap(shade.coerceIn(0.8f, 1.12f)) else gap
+            gaps[k] = if (isNearSide) {
+                val far = shade.coerceIn(0.8f, 1.12f)
+                abs(c.red - far * r) + abs(c.green - far * gr) + abs(c.blue - far * b)
+            } else gap
+            if (gaps[k] > 75) {
+                clear++
+                sum += gaps[k]
+            }
         }
         // The edge is where the color is half way: that is the same outline on light squares and on dark ones.
-        val clear = gaps.filter { it > 75 }
-        val usual = if (clear.size < 8) 0f else clear.average().toFloat()
+        val usual = if (clear < 8) 0f else (sum / clear).toFloat()
         val least = maxOf(30f, 0.25f * usual)
         val outline = FloatArray(gaps.size) { ((gaps[it] - least) / maxOf(45f, 0.35f * usual)).coerceIn(0f, 1f) }
-        fillHoles(outline, isEdge)
-        return Cell(outline, mix(colors.filterIndexed { k, _ -> outline[k] > 0.6f }), background)
+        fillHoles(outline, isEdge, hidden)
+        return Cell(outline, piece(colors, outline), background, hidden, smallest)
+    }
+
+    /** The color of a corner of a square, 0 and 1 at the top, 2 and 3 at the bottom. */
+    private fun corner(colors: IntArray, corner: Int): Int {
+        val k = (if (corner / 2 == 0) 0 else CELLS - 2) * CELLS + if (corner % 2 == 0) 0 else CELLS - 2
+        return mix4(colors[k], colors[k + 1], colors[k + CELLS], colors[k + CELLS + 1])
+    }
+
+    /** The same from the nearest parts that our drawing leaves. */
+    private fun corner(colors: IntArray, hidden: ByteArray, free: IntArray): Int? {
+        val near = IntArray(4)
+        var n = 0
+        for (k in free) if (hidden[k] == Cell.VISIBLE) {
+            near[n++] = colors[k]
+            if (n == 4) return mix4(near[0], near[1], near[2], near[3])
+        }
+        return if (n < 2) null else mix(near.take(n))
+    }
+
+    private fun mix4(a: Int, b: Int, c: Int, d: Int) =
+        argb((a.red + b.red + c.red + d.red) / 4, (a.green + b.green + c.green + d.green) / 4, (a.blue + b.blue + c.blue + d.blue) / 4)
+
+    /** The average color of what is on a square. */
+    private fun piece(colors: IntArray, outline: FloatArray): Int {
+        var r = 0
+        var g = 0
+        var b = 0
+        var n = 0
+        for (k in colors.indices) if (outline[k] > 0.6f) {
+            r += colors[k].red
+            g += colors[k].green
+            b += colors[k].blue
+            n++
+        }
+        return if (n == 0) 0 else argb(r / n, g / n, b / n)
     }
 
     /** Inside, a white piece can have the same color as a light square: only its edge tells where it is. */
-    private fun fillHoles(outline: FloatArray, isEdge: BooleanArray) {
+    private fun fillHoles(outline: FloatArray, isEdge: BooleanArray, hidden: ByteArray?) {
         val isOutside = BooleanArray(outline.size)
         val stack = IntArray(outline.size)
         var n = 0
@@ -393,7 +531,9 @@ object ChessDetector {
             visit(x, y - 1)
             visit(x, y + 1)
         }
-        for (i in outline.indices) if (!isOutside[i] && outline[i] < 1f && isInside(isOutside, i)) outline[i] = 1f
+        for (i in outline.indices) {
+            if (!isOutside[i] && outline[i] < 1f && (hidden == null || hidden[i] == Cell.VISIBLE) && isInside(isOutside, i)) outline[i] = 1f
+        }
     }
 
     /** Not on the edge, which is blurred. */
@@ -403,23 +543,40 @@ object ChessDetector {
         return x in 1..CELLS - 2 && y in 1..CELLS - 2 && !isOutside[i - 1] && !isOutside[i + 1] && !isOutside[i - CELLS] && !isOutside[i + CELLS]
     }
 
-    /** The average color; also puts how light the darkest pixel is at [at] in [darkest]. */
-    private fun mean(f: Frame, x: Float, y: Float, size: Float, darkest: IntArray, at: Int): Int {
-        var least = 765
-        var r = 0
-        var g = 0
-        var b = 0
-        var n = 0
-        for (py in y.toInt()..(y + size - 0.5f).toInt().coerceAtLeast(y.toInt())) for (px in x.toInt()..(x + size - 0.5f).toInt().coerceAtLeast(x.toInt())) {
-            val c = f.at(px, py)
-            r += c.red
-            g += c.green
-            b += c.blue
-            n++
-            least = minOf(least, c.red + c.green + c.blue)
+    /** The average color of each part of a square that starts at ([x0], [y0]), and how light its darkest pixel is. */
+    private fun means(f: Frame, x0: Float, y0: Float, size: Float, colors: IntArray, darkest: IntArray) {
+        val left = IntArray(CELLS)
+        val right = IntArray(CELLS)
+        for (i in 0 until CELLS) {
+            val x = x0 + i * size
+            left[i] = x.toInt()
+            right[i] = (x + size - 0.5f).toInt().coerceAtLeast(left[i])
         }
-        darkest[at] = least
-        return argb(r / n, g / n, b / n)
+        for (row in 0 until CELLS) {
+            val y = y0 + row * size
+            val top = y.toInt()
+            val bottom = (y + size - 0.5f).toInt().coerceAtLeast(top)
+            for (column in 0 until CELLS) {
+                var least = 765
+                var r = 0
+                var g = 0
+                var b = 0
+                for (py in top..bottom) {
+                    val line = py.coerceIn(0, f.height - 1) * f.width
+                    for (px in left[column]..right[column]) {
+                        val c = f.pixels[line + px.coerceIn(0, f.width - 1)]
+                        r += c.red
+                        g += c.green
+                        b += c.blue
+                        val light = c.red + c.green + c.blue
+                        if (light < least) least = light
+                    }
+                }
+                val n = (bottom - top + 1) * (right[column] - left[column] + 1)
+                darkest[row * CELLS + column] = least
+                colors[row * CELLS + column] = argb(r / n, g / n, b / n)
+            }
+        }
     }
 
     /** The two squares that do not have the usual color of their kind, or none. */
@@ -463,12 +620,16 @@ object ChessDetector {
 
     private fun light(c: Int) = 3 * c.red + 6 * c.green + c.blue
     private fun middle(values: List<Int>) = values.sorted().let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2 }
+    private fun middle(colors: IntArray, count: Int) = colors.take(count).let { some -> argb(middle(some.map { it.red }), middle(some.map { it.green }), middle(some.map { it.blue })) }
     private fun gap(a: Int, b: Int) = abs(a.red - b.red) + abs(a.green - b.green) + abs(a.blue - b.blue)
     private fun mix(colors: List<Int>) = if (colors.isEmpty()) 0 else
         argb(colors.sumOf { it.red } / colors.size, colors.sumOf { it.green } / colors.size, colors.sumOf { it.blue } / colors.size)
 
     /** Along the side of a square, where no piece goes. */
     private val EDGE_SPOTS = floatArrayOf(0.08f, 0.92f)
+    private const val MOST_TAKEN = 36
+    /** Share of a square that even the smallest pawn covers. */
+    internal const val LEAST = 0.085f
     /** Parts of a square in each direction. */
     internal const val CELLS = 20
     /** From 0, half way between two kinds of pieces, to 1. */
@@ -477,5 +638,9 @@ object ChessDetector {
     private const val ENOUGH = 0.875f
     /** The same where it was already: our own drawing hides a bit of it. */
     private const val ENOUGH_AGAIN = 0.75f
+    // Lines of the frame: between the board and the buttons under it, around those, and at the very end of the screen.
+    private const val UNDER = 110
+    const val BESIDE = 8
+    private const val BOTTOM = 40
     private val START = intArrayOf(Chess.ROOK, Chess.KNIGHT, Chess.BISHOP, Chess.QUEEN, Chess.KING, Chess.BISHOP, Chess.KNIGHT, Chess.ROOK)
 }

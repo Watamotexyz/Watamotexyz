@@ -7,10 +7,9 @@ import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.os.Handler
 import com.watamote.plato.core.Area
-import com.watamote.plato.core.Memo
-import com.watamote.plato.core.SceneDetector
 import com.watamote.plato.core.Screen
 import com.watamote.plato.core.Turn
+import com.watamote.plato.core.TurnWatch
 import java.nio.ByteOrder
 
 /** Mirrors the screen and hands out the latest image on demand. Use from [handler]'s thread. */
@@ -23,14 +22,12 @@ class ScreenCapture(
 ) {
     private val screen = Screen(width, height)
     val reduction get() = screen.reduction
-    /** The part of the frame that tells whose turn it is. */
-    private val header = SceneDetector.header(reduction.width, reduction.height)
     /** Called whenever something changed on the screen, with the time it was shown in nanoseconds. */
     var onImage: ((shownAt: Long) -> Unit)? = null
 
     private val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
     private var latest: Image? = null
-    private val turns = Memo<Turn?>()
+    private val turns = TurnWatch(reduction.width, reduction.height)
     private val display = projection.createVirtualDisplay(
         "plato-capture", width, height, densityDpi,
         DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.surface, null, handler
@@ -48,8 +45,8 @@ class ScreenCapture(
         }, handler)
     }
 
-    /** "À votre tour" in the header, that most games have. */
-    val turn get() = grab(header)?.let { top -> turns.of(top) { SceneDetector.detectTurn(top, top.height) } }
+    /** "À votre tour" in the header, that most games have. @param time in milliseconds */
+    fun turn(time: Long): Turn? = turns.find(time, ::grab)
 
     /** @param area only this part of the frame, which is much faster */
     fun grab(area: Area = Area(0, 0, reduction.width, reduction.height)) = screen.grab(area)

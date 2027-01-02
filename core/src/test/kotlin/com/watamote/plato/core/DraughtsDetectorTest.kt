@@ -28,7 +28,7 @@ class DraughtsDetectorTest {
             val (board, last) = if (round == 0) DraughtsBoard.start(rules, true) to null else play(rules, random, 1 + random.nextInt(90))
             val mine = (0 until rules.squares).filter { board[it] > 0 }
             val free = (0 until rules.squares).filter { board[it] == 0 }.shuffled(random).take(2)
-            val picture = DraughtsPicture(board, me, width, height, listOfNotNull(last?.from, last?.to), mine.randomOrNull(random) ?: -1, free, crown = listOf(0x6b4226, 0xf0e0b0, 0x300404)[round % 3])
+            val picture = DraughtsPicture(board, me, width, height, listOfNotNull(last?.from, last?.to), mine.randomOrNull(random) ?: -1, free, crown = listOf(0xecc8a8, 0xf0e0b0, 0xffffff)[round % 3])
             val f = small(picture.draw())
             val what = "$rules, $width, me $me\n$board"
             val g = DraughtsDetector.find(f)
@@ -39,7 +39,7 @@ class DraughtsDetectorTest {
             assertTrue("$what: unclear ${s.unclear}", s.unclear.isEmpty())
             for (i in s.squares.indices) assertEquals("$what: square $i", board[i] * me, s.squares[i])
             assertEquals(what, if (round == 0) me else 0, s.starts)
-            if (round == 0) assertEquals(what, me, s.guess())
+            if (round == 0) assertEquals(what, me, s.guess(false))
             if (last != null && mine.none { it == last.to } && last.from != last.to) assertEquals(what, setOf(last.from, last.to), s.marks.toSet())
         }
     }

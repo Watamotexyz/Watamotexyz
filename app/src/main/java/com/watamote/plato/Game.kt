@@ -32,8 +32,13 @@ interface Host {
     /** Runs something on another thread, one thing at a time, without slowing down the game. */
     fun later(task: () -> Unit)
 
-    /** Shows the advice of [game], unless it [needsTurn] and mine ended while it was thinking. */
-    fun present(game: Game, needsTurn: Boolean = true, action: () -> Unit)
+    /**
+     * Shows the advice of [game], unless it [needsTurn] and mine ended while it was thinking, or something
+     * else happened: then the screen is not [isStill] the same.
+     */
+    fun present(game: Game, needsTurn: Boolean = true, isStill: (Sight) -> Boolean = { true }, action: () -> Unit)
+    /** The advice on screen is over, and [game] already knows enough to think about the next one. */
+    fun again(game: Game)
     /** Clears our drawing and looks at the screen again. */
     fun reset()
     /** The same, when the user asks for it: they get an answer in any case. */
@@ -54,10 +59,15 @@ class Sight(private val capture: ScreenCapture) {
     /** In milliseconds, like [SystemClock.uptimeMillis]. */
     val time = SystemClock.uptimeMillis()
     /** See [ScreenCapture.turn]. */
-    val turn: Turn? by lazy(NONE) { capture.turn }
+    val turn: Turn? by lazy(NONE) { capture.turn(time) }
     val frame: Frame? by lazy(NONE) { capture.grab() }
+    /** How many lines the [frame] has. */
+    val height get() = capture.reduction.height
 
-    /** A part of the [frame], with every pixel of the screen. */
+    /** A part of the [frame], which is much faster. */
+    fun part(area: Area): Frame? = capture.grab(area)
+
+    /** The same with every pixel of the screen. */
     fun sharp(area: Area): Frame? = capture.grabSharp(area)
 }
 
@@ -69,6 +79,8 @@ abstract class Game(protected val host: Host) {
     enum class Look {
         /** Another game is on screen, or there is nothing to do. */
         ABSENT,
+        /** This game is on screen, and nothing has to be done yet: there is no need to look for another one. */
+        IDLE,
         /** Something is moving, or not clear yet. */
         MOVING,
         /** Everything is there to [think]. */
@@ -82,6 +94,9 @@ abstract class Game(protected val host: Host) {
 
     /** At least that many milliseconds between two calls to [follow]. */
     open val pace = 50L
+
+    /** Whether [look] is right even before our drawing has gone from the screen. */
+    open val seesThrough get() = false
 
     /** The part of the frame that our button must not hide, as far as the last [look] knows. */
     abstract val area: Area?

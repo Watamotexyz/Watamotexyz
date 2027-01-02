@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.util.TypedValue
 import android.view.View
 import com.watamote.plato.core.AimReader
+import com.watamote.plato.core.BoardCover
 import com.watamote.plato.core.SpellWords
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -462,10 +463,10 @@ class OverlayView(context: Context) : View(context) {
     /** Around them, never on them: they must stay readable, for the player and for our detectors. */
     private fun drawPick(canvas: Canvas, p: PickDrawing) {
         fun frame(area: RectF, color: Paint) {
-            val margin = if (p.onBoard) -sp(2.5f) else sp(3.5f)
+            val margin = if (p.onBoard) -sp(BoardCover.FRAME_INSET) else sp(3.5f)
             val around = RectF(area).apply { inset(-margin, -margin) }
-            linkShadow.strokeWidth = sp(6.5f)
-            color.strokeWidth = sp(4f)
+            linkShadow.strokeWidth = sp(if (p.onBoard) BoardCover.FRAME_SHADOW else 6.5f)
+            color.strokeWidth = sp(if (p.onBoard) BoardCover.FRAME_WIDTH else 4f)
             canvas.drawRoundRect(around, p.corner + margin, p.corner + margin, linkShadow)
             canvas.drawRoundRect(around, p.corner + margin, p.corner + margin, color)
         }
@@ -492,7 +493,7 @@ class OverlayView(context: Context) : View(context) {
     private fun drawMove(canvas: Canvas, from: RectF, to: RectF) {
         val x = to.centerX() - from.centerX()
         val y = to.centerY() - from.centerY()
-        val away = from.width() * 0.42f / hypot(x, y)
+        val away = from.width() * BoardCover.ASIDE / hypot(x, y)
         drawArrow(
             canvas, PointF(from.centerX() + x * away, from.centerY() + y * away), PointF(to.centerX() - x * away, to.centerY() - y * away)
         )
@@ -500,16 +501,20 @@ class OverlayView(context: Context) : View(context) {
 
     private fun drawArrow(canvas: Canvas, start: PointF, end: PointF) {
         val length = hypot(end.x - start.x, end.y - start.y)
-        if (length < sp(24f)) return
+        if (length < sp(BoardCover.SHORTEST_ARROW)) return
         val angle = atan2(end.y - start.y, end.x - start.x)
         fun at(distance: Float, side: Float) = PointF(
             start.x + distance * cos(angle) - side * sin(angle), start.y + distance * sin(angle) + side * cos(angle)
         )
-        val neck = length - sp(13f)
+        // On a board, what this hides has to be known.
+        val tail = sp(BoardCover.TAIL)
+        val body = sp(BoardCover.NECK)
+        val head = sp(BoardCover.HEAD)
+        val neck = length - sp(BoardCover.HEAD_LENGTH)
         val arrow = pathOf(listOf(
-            at(0f, sp(1.5f)), at(neck, sp(3f)), at(neck, sp(8f)), at(length, 0f), at(neck, -sp(8f)), at(neck, -sp(3f)), at(0f, -sp(1.5f))
+            at(0f, tail), at(neck, body), at(neck, head), at(length, 0f), at(neck, -head), at(neck, -body), at(0f, -tail)
         )).apply { close() }
-        linkShadow.strokeWidth = sp(2.5f)
+        linkShadow.strokeWidth = sp(BoardCover.ARROW_SHADOW)
         canvas.drawPath(arrow, linkShadow)
         canvas.drawPath(arrow, wordArrow)
     }

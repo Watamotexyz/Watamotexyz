@@ -16,6 +16,9 @@ class Budget private constructor(private val deadline: Long, private val whole: 
     val isOver: Boolean
         get() = isStopped || System.nanoTime() - deadline > 0 || whole?.isOver ?: Thread.currentThread().isInterrupted
 
+    /** In milliseconds. */
+    val left get() = ((deadline - System.nanoTime()) / 1_000_000).coerceAtLeast(0)
+
     /** From any thread, when the result is not needed any more. */
     fun stop() {
         isStopped = true
@@ -47,22 +50,34 @@ class Ahead<Board : Any, Answer : Any>(private val start: (() -> Unit) -> Unit) 
      * Forgets the boards that were expected so far, and works on these ones.
      * @param think each one takes more time than the previous one, and gives better answers
      */
-    fun expect(boards: () -> List<Board>, vararg think: (Board, Budget) -> Answer?) {
+    fun expect(boards: () -> List<Board>, vararg think: (Board, Budget) -> Answer?) = prepare(LONGEST_MS) { mine ->
+        val list = boards()
+        for (pass in think) for (board in list) work(board, mine, pass)
+    }
+
+    /**
+     * Forgets the boards that were expected so far, and does this instead.
+     * @param task calls [work] for each board, the most likely ones first; it may throw [OutOfTime]
+     */
+    fun prepare(millis: Long, task: Ahead<Board, Answer>.(Budget) -> Unit) {
         stop()
         answers.clear()
-        val mine = Budget.ofMillis(LONGEST_MS).also { budget = it }
+        val mine = Budget.ofMillis(millis).also { budget = it }
         start {
             try {
-                val list = boards()
-                for (pass in think) for (board in list) {
-                    val answer = pass(board, mine)
-                    mine.check()
-                    if (answer != null) answers[board] = answer
-                }
+                mine.check()
+                task(mine)
             } catch (e: OutOfTime) {
                 // there is something else to do
             }
         }
+    }
+
+    /** Keeps the answer for this board, unless it comes too late. */
+    fun work(board: Board, budget: Budget, think: (Board, Budget) -> Answer?) {
+        val answer = think(board, budget)
+        budget.check()
+        if (answer != null) answers[board] = answer
     }
 
     fun stop() {

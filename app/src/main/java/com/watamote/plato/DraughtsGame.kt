@@ -1,137 +1,111 @@
 package com.watamote.plato
 
-import android.graphics.RectF
+import android.os.SystemClock
 import android.util.Log
 import com.watamote.plato.core.Area
+import com.watamote.plato.core.BoardCover
 import com.watamote.plato.core.ChessDetector
 import com.watamote.plato.core.ChessGrid
 import com.watamote.plato.core.DraughtsAdvice
 import com.watamote.plato.core.DraughtsBoard
 import com.watamote.plato.core.DraughtsBrain
 import com.watamote.plato.core.DraughtsDetector
-import com.watamote.plato.core.DraughtsRules
-import com.watamote.plato.core.DraughtsSight
 import com.watamote.plato.core.DraughtsTracker
 import com.watamote.plato.core.Frame
-import com.watamote.plato.core.Memo
-import kotlin.math.hypot
 
 /** "Dames", on 8 x 8 or 10 x 10 squares. */
-class DraughtsGame(host: Host) : Game(host) {
+class DraughtsGame(host: Host) : BoardGame(host) {
     override val kind = GameKind.DRAUGHTS
 
     private val brain = DraughtsBrain(THREADS, host::later)
     private val tracker = DraughtsTracker()
-    private val places = Memo<ChessGrid?>()
-    private val sights = Memo<DraughtsSight?>()
-    private val presence = Presence()
-    private var grid: ChessGrid? = null
-    private var isMyTurn = false
-    private var isRight = true
-    private var lookedAt = 0L
+    private var unreadSince = 0L
+    private var place = ChessGrid(0f, 0f, 1f, 8)
 
-    /** What is on screen now: the board, the best move there, and how many jumps of it are done. */
+    /** What is on screen now: the board and the best move there. */
     private var shown: DraughtsBoard? = null
     private var advice: DraughtsAdvice? = null
-    private var done = 0
-    /** Squares that our drawing hides. */
-    private var hidden = emptySet<Int>()
-    private var overSince = 0L
-    private var changedSince = 0L
 
-    override val pace = 40L
-
-    override val area get() = grid?.let { Area(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()) }
+    override val version get() = tracker.version
 
     override fun warmUp() = brain.warmUp()
 
-    override fun placeForText(frame: Frame) = find(frame)?.let(::textY)
+    override fun find(frame: Frame) = DraughtsDetector.find(frame)
 
-    private fun textY(g: ChessGrid) = g.bottom + 78f
+    override fun isThere(sight: Sight, grid: ChessGrid) = board(sight, grid)?.let { ChessDetector.isThere(it, place) } == true
 
-    private fun find(frame: Frame) = places.of(frame, grid) { DraughtsDetector.find(frame, grid) }
+    override fun isMyTurn(frame: Frame, grid: ChessGrid, end: Int) = DraughtsDetector.isMyTurn(frame, grid, end)
 
-    override fun look(sight: Sight, asked: Boolean): Look {
-        // What they play is worth seeing at once, to think about the answer.
-        if (sight.turn == null && !asked && sight.time - lookedAt < if (grid == null) SEARCH_MS else THEIR_TURN_MS) return Look.ABSENT
-        lookedAt = sight.time
-        val frame = sight.frame ?: return Look.ABSENT
-        val found = find(frame)
-        grid = found
-        if (found == null) return Look.ABSENT
-        // A notification can hide the header.
-        isMyTurn = sight.turn != null || DraughtsDetector.isMyTurn(frame, found)
-        sight.turn?.let { isRight = it.x > frame.width / 2 }
-        val waiting = if (isMyTurn) Look.MOVING else Look.ABSENT
-        // The user looks at the earlier moves.
-        if (!ChessDetector.isLive(frame, found)) return waiting
-        val now = sights.of(frame, found) { DraughtsDetector.read(frame, found) } ?: return waiting
-        return when (tracker.see(now, isMyTurn, sight.time)) {
-            DraughtsTracker.State.MINE -> Look.READY
-            DraughtsTracker.State.THEIRS -> {
-                tracker.board?.let { brain.expect(it, tracker.past) }
-                Look.ABSENT
-            }
-            DraughtsTracker.State.MOVING -> waiting
+    /** The part of the frame around a board; then that is at this [place] in there. */
+    private fun board(sight: Sight, g: ChessGrid): Frame? {
+        val area = Area(0, (g.top - 2).toInt(), Frame.WORK_WIDTH, (g.bottom + 3).toInt())
+        place = g.from(0, area.top)
+        return sight.part(area)
+    }
+
+    override fun see(sight: Sight, grid: ChessGrid, isMyTurn: Boolean, covers: List<BoardCover>): State {
+        val frame = board(sight, grid) ?: return State.MOVING
+        val now = DraughtsDetector.read(frame, place, covers)
+        if (now == null) {
+            // Something large moves over the board, or this is not draughts any more.
+            if (unreadSince == 0L) unreadSince = sight.time
+            return if (sight.time - unreadSince < UNREAD_MS) State.MOVING else State.OTHER
         }
+        unreadSince = 0
+        return when (tracker.see(now, isMyTurn, sight.time)) {
+            DraughtsTracker.State.MINE -> State.MINE
+            DraughtsTracker.State.THEIRS -> State.THEIRS
+            DraughtsTracker.State.MOVING -> State.MOVING
+        }
+    }
+
+    override fun expect() {
+        tracker.board?.let { brain.expect(it, tracker.past.toList()) }
     }
 
     override fun think(asked: Boolean) {
         val board = tracker.board ?: return host.rest()
+        val version = version
+        val done = tracker.done
         val left = host.grabSharp(Area(0, 0, Frame.WORK_WIDTH, HEADER))?.let { ChessDetector.clock(it, it.width, isRight) }
         val best = brain.advise(board, tracker.past.toList(), tracker.going, DraughtsBrain.millis(left)) ?: return host.rest()
         Log.d(TAG, "draughts: clock $left, ${name(best.move.from)} ${best.move.path.map(::name)} ${best.score} at depth ${best.depth}\n$board")
-        host.present(this, needsTurn = false) { show(board, best, tracker.done) }
+        host.present(this, needsTurn = false, isStill(version)) { show(board, best, done, version) }
     }
 
-    private fun show(board: DraughtsBoard, a: DraughtsAdvice, done: Int) {
+    /** One more jump of the move that we showed: the rest stays the best. */
+    override fun goOn(): Boolean {
+        val board = tracker.board ?: return false
+        val best = advice ?: return false
+        if (board != shown || tracker.done == 0 || best.move !in tracker.going) return false
+        show(board, best, tracker.done, version)
+        return true
+    }
+
+    /** @param done how many jumps of this move were played already */
+    private fun show(board: DraughtsBoard, a: DraughtsAdvice, done: Int, version: Int) {
         val grid = grid ?: return host.reset()
-        overSince = 0
-        changedSince = 0
-        presence.start()
         shown = board
         advice = a
-        this.done = done
-        draw(grid, board, a)
-        brain.expect(board.after(a.move), tracker.past.toList())
-    }
-
-    private fun draw(grid: ChessGrid, board: DraughtsBoard, a: DraughtsAdvice) {
         val rules = board.rules
+        fun cell(square: Int) = rules.row(square) * rules.size + rules.column(square)
         // What is left of the move.
         val way = (listOf(a.move.from) + a.move.path).drop(done)
-        hidden = (0 until rules.squares).filterTo(HashSet()) { s -> way.zipWithNext().any { (from, to) -> isCrossed(rules, from, to, s) } }
         val (title, detail) = describe(board, a)
-        val content = OverlayContent(
-            title = title, subtitle = detail, textY = textY(grid) * host.scale,
-            good = a.winsIn > 0 || a.gain > 0 || a.score >= WINNING,
-            pick = PickDrawing(
-                place(grid, rules, way.first()), place(grid, rules, way.last()), grid.pitch * 0.12f * host.scale,
-                stops = way.drop(1).dropLast(1).map { place(grid, rules, it) },
-                known = if (host.debug) (0 until rules.squares).filter { board[it] != 0 }
-                    .map { PickDrawing.Known(place(grid, rules, it), listOf("D", "P", "", "p", "d")[2 - board[it]]) } else emptyList(),
-                onBoard = true
-            ),
-            notes = if (host.debug) listOf(host.timing, "${a.score}, profondeur ${a.depth}") else emptyList()
-        )
-        host.ui { show(content) }
-    }
-
-    private fun place(g: ChessGrid, rules: DraughtsRules, square: Int): RectF {
-        val x = (g.left + rules.column(square) * g.pitch) * host.scale
-        val y = (g.top + rules.row(square) * g.pitch) * host.scale
-        val size = g.pitch * host.scale
-        return RectF(x, y, x + size, y + size)
-    }
-
-    /** Whether the arrow goes over this square. */
-    private fun isCrossed(rules: DraughtsRules, from: Int, to: Int, square: Int): Boolean {
-        val x = (rules.column(to) - rules.column(from)).toFloat()
-        val y = (rules.row(to) - rules.row(from)).toFloat()
-        val px = rules.column(square) - rules.column(from)
-        val py = rules.row(square) - rules.row(from)
-        val along = ((px * x + py * y) / (x * x + y * y)).coerceIn(0f, 1f)
-        return hypot(px - along * x, py - along * y) < 0.8f
+        show(grid, way.map(::cell), version, SystemClock.uptimeMillis()) { from, to, stops ->
+            OverlayContent(
+                title = title, subtitle = detail, textY = textY(grid) * host.scale,
+                good = a.winsIn > 0 || a.gain > 0 || a.score >= WINNING,
+                pick = PickDrawing(
+                    from, to, grid.pitch * 0.12f * host.scale, stops = stops,
+                    known = if (host.debug) (0 until rules.squares).filter { board[it] != 0 }
+                        .map { PickDrawing.Known(place(grid, cell(it)), listOf("D", "P", "", "p", "d")[2 - board[it]]) } else emptyList(),
+                    onBoard = true
+                ),
+                notes = if (host.debug) listOf(host.timing, "${a.score}, profondeur ${a.depth}") else emptyList()
+            )
+        }
+        brain.expect(board.after(a.move), tracker.past.toList())
     }
 
     private fun name(square: Int) = (shown?.rules ?: tracker.board!!.rules).let { "${'a' + it.column(square)}${it.size - it.row(square)}" }
@@ -161,52 +135,13 @@ class DraughtsGame(host: Host) : Game(host) {
         return title to if (count > 2) "$count sauts · $why" else "$path · $why"
     }
 
-    override fun follow(sight: Sight) {
-        val best = advice ?: return host.reset()
-        val board = shown ?: return host.reset()
-        val frame = sight.frame ?: return
-        val found = find(frame)
-        if (presence.isGone(found != null, sight.time)) return host.reset()
-        found ?: return
-        if (sight.turn == null && !DraughtsDetector.isMyTurn(frame, found)) {
-            if (overSince == 0L) overSince = sight.time
-            if (sight.time - overSince >= OVER_MS) played()
-            return
-        }
-        overSince = 0
-        val now = sights.of(frame, found) { DraughtsDetector.read(frame, found) } ?: return
-        if (now.rules != board.rules) return played()
-        // One more jump of the same move: the rest stays there.
-        val way = listOf(best.move.from) + best.move.path
-        val at = (done + 1 until way.size - 1).firstOrNull { now.squares[way[it]] != 0 && way[it] !in now.unclear && now.squares[way[done]] == 0 }
-        if (at != null) {
-            done = at
-            changedSince = 0
-            return draw(found, board, best)
-        }
-        val hasChanged = (0 until board.rules.squares).any {
-            it !in hidden && it !in now.unclear && (now.squares[it] != 0) != (board[it] != 0) && best.move.taken ushr it and 1L == 0L && it != best.move.from
-        }
-        if (!hasChanged) changedSince = 0
-        else if (changedSince == 0L) changedSince = sight.time
-        else if (sight.time - changedSince >= CHANGED_MS) played()
-    }
-
-    private fun played() {
-        advice = null
-        host.reset()
-    }
-
     override fun close() = brain.stop()
 
     private companion object {
         const val TAG = "PlatoHelper"
         /** Lines of the frame above the board that tell who plays and how much time is left. */
         const val HEADER = 84
-        const val SEARCH_MS = 200L
-        const val THEIR_TURN_MS = 60L
-        const val OVER_MS = 60L
-        const val CHANGED_MS = 200L
+        const val UNREAD_MS = 400L
         /** In hundredths of a man. */
         const val EVEN = 50
         const val WINNING = 250

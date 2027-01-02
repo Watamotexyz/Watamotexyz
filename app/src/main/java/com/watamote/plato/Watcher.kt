@@ -194,7 +194,8 @@ class Watcher(
 
     private fun waitForGame() {
         val now = SystemClock.uptimeMillis()
-        if (now < cleanAt) return lookAt(cleanAt)
+        val isClean = now >= cleanAt
+        if (!isClean && (!game.seesThrough || !isOn(game) || buttonHiddenAt != 0L && hides(game.area))) return lookAt(cleanAt)
         if (buttonHiddenAt != 0L && now - buttonHiddenAt > HIDDEN_MS) showButton()
         val sight = Sight(capture)
         if (sight.turn == null) {
@@ -202,13 +203,14 @@ class Watcher(
             hasPeeked = false
         } else if (turnSince == 0L) turnSince = now
 
-        for (candidate in listOf(game) + (games - game)) {
+        for (candidate in if (isClean) listOf(game) + (games - game) else listOf(game)) {
             if (!isOn(candidate)) continue
             when (candidate.look(sight, askedUntil != 0L)) {
                 Game.Look.ABSENT -> {
                     if (candidate == game) isResting = false
                     continue
                 }
+                Game.Look.IDLE -> isResting = false
                 Game.Look.MOVING -> {
                     isResting = false
                     lookAt(now + AGAIN_MS)
@@ -228,6 +230,7 @@ class Watcher(
             gameSeenAt = now
             return checkAsked(sight)
         }
+        if (!isClean) return lookAt(cleanAt)
         // Did the user leave our button over the game?
         if (turnSince != 0L && !hasPeeked && now - turnSince > PEEK_MS && button.top < capture.reduction.height * 4 / 5) {
             hasPeeked = true
@@ -324,7 +327,7 @@ class Watcher(
         }
     }
 
-    override fun present(game: Game, needsTurn: Boolean, action: () -> Unit) {
+    override fun present(game: Game, needsTurn: Boolean, isStill: (Sight) -> Boolean, action: () -> Unit) {
         val took = SystemClock.uptimeMillis() - thinkingSince
         timing = (if (turnSince == 0L) "" else "Vu en ${thinkingSince - turnSince} ms, ") + "réfléchi en $took ms"
         Log.d(TAG, "answer: $timing")
@@ -334,7 +337,8 @@ class Watcher(
         worker.post {
             guarded {
                 if (mode != Mode.THINKING) return@guarded
-                if (needsTurn && Sight(capture).turn == null) reset() else play(game, action)
+                val sight = Sight(capture)
+                if (needsTurn && sight.turn == null || !isStill(sight)) reset() else play(game, action)
             }
         }
     }
@@ -346,6 +350,14 @@ class Watcher(
         turnSince = 0
         ui { setBubbleState(BubbleView.State.MY_TURN) }
         action()
+    }
+
+    override fun again(game: Game) {
+        this.game = game
+        // What is wrong now must not stay until the next one is ready.
+        ui { show(OverlayContent()) }
+        turnSince = SystemClock.uptimeMillis()
+        think()
     }
 
     override fun reset() {

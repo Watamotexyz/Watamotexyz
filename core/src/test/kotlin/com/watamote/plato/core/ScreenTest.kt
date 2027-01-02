@@ -64,12 +64,12 @@ class ScreenTest {
         val sharp = screen.grabSharp(here)
         assertSame(small, screen.grab(here))
         // Something else moves.
-        pixels[1000 * 720 + 300] = 0
+        for (y in 1000 until 1004) pixels[y * 720 + 300] = 0
         show()
         assertSame(small, screen.grab(here))
         assertSame(sharp, screen.grabSharp(Area(10, 10, 60, 60)))
         val before = small!!.pixels.copyOf()
-        pixels[40 * 720 + 40] = pixels[40 * 720 + 40].inv() or (0xff shl 24)
+        for (y in 40 until 44) pixels[y * 720 + 40] = pixels[y * 720 + 40].inv() or (0xff shl 24)
         show()
         assertNotSame(small, screen.grab(here))
         assertNotSame(sharp, screen.grabSharp(here))
@@ -78,6 +78,42 @@ class ScreenTest {
         // Many others in between.
         for (i in 0 until 20) screen.grab(Area(i, 0, i + 5, 5))
         assertEquals(50, screen.grab(here)!!.width)
+    }
+
+    /** Only a few rows are compared: that must not show. */
+    @Test
+    fun seesEverythingThatChanges() {
+        for ((width, height) in listOf(720 to 1640, 1080 to 2400)) {
+            val pixels = noise(width * height)
+            var time = 0L
+            val screen = Screen(width, height) { time }
+            val r = screen.reduction
+            val areas = listOf(Area(0, 0, r.width, r.height), Area(0, 100, 360, 463), Area(33, 57, 124, 200))
+            for (image in 0 until 30) {
+                // Something moves, and sometimes only a line: that one is seen once everything stays as it is.
+                val isThin = image % 3 == 2
+                repeat(random.nextInt(4)) {
+                    val w = 1 + random.nextInt(200)
+                    val h = if (isThin) 1 + random.nextInt(3) else 4 + random.nextInt(100)
+                    val x = random.nextInt(width - w)
+                    val y = random.nextInt(height - h)
+                    for (i in 0 until w * h) pixels[(y + i / w) * width + x + i % w] = random.nextInt() or (0xff shl 24)
+                }
+                screen.show(IntBuffer.wrap(android(pixels, width, 8)), width + 8)
+                val small = areas.map { screen.grab(it) }
+                val sharp = screen.grabSharp(areas[1])
+                if (isThin) time += 100_000_000
+                val fresh = Screen(width, height).also { it.show(IntBuffer.wrap(android(pixels, width, 8)), width + 8) }
+                for ((i, area) in areas.withIndex()) {
+                    val now = screen.grab(area)!!
+                    if (!isThin) assertSame(small[i], now)
+                    assertArrayEquals("$image $i", fresh.grab(area)!!.pixels, now.pixels)
+                }
+                if (!isThin) assertSame(sharp, screen.grabSharp(areas[1]))
+                assertArrayEquals(fresh.grabSharp(areas[1])!!.pixels, screen.grabSharp(areas[1])!!.pixels)
+                time += 16_000_000
+            }
+        }
     }
 
     @Test

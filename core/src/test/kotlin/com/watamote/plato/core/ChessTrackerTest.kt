@@ -25,6 +25,8 @@ class ChessTrackerTest {
         return state
     }
 
+    private fun ends(move: String) = Chess.parse(move)!!.let { listOf(Chess.from(it), Chess.to(it)) }
+
     private fun ChessBoard.playAll(text: String) = apply { text.split(' ').filter { it.isNotEmpty() }.forEach { play(Chess.parse(it)!!) } }
 
     @Test
@@ -86,7 +88,7 @@ class ChessTrackerTest {
         // The pawn that just jumped can be taken in passing.
         assertTrue(tracker.board!!.isLegal(Chess.parse("e5d6")!!))
         real.playAll("e5d6")
-        assertEquals(State.THEIRS, show(sight(real, Chess.WHITE), false))
+        assertEquals(State.THEIRS, show(sight(real, Chess.WHITE, ends("e5d6")), false))
         assertEquals(real.pieces().toList(), tracker.board!!.pieces().toList())
     }
 
@@ -159,5 +161,96 @@ class ChessTrackerTest {
         val s = sight(real, Chess.BLACK, unclear = setOf(0, 1, 2, 3, 4))
         assertEquals(State.MOVING, show(s, true, 1000))
         assertEquals(State.LOST, show(s, true, 4000))
+    }
+
+    /** One look at the screen. */
+    private fun look(s: ChessSight, isMyTurn: Boolean = true): State {
+        time += 30
+        return tracker.see(s, isMyTurn, time)
+    }
+
+    @Test
+    fun coloredSquaresTellAtOnce() {
+        val real = ChessBoard.start()
+        show(sight(real, Chess.WHITE), true)
+        for ((mine, theirs) in listOf("e2e4" to "e7e5", "g1f3" to "b8c6", "f1b5" to "a7a6", "e1g1" to "a6b5")) {
+            real.playAll(mine)
+            assertEquals(State.MOVING, look(sight(real, Chess.WHITE, ends(mine))))
+            assertEquals(real.key, tracker.board!!.key)
+            real.playAll(theirs)
+            assertEquals(State.MINE, look(sight(real, Chess.WHITE, ends(theirs))))
+            assertEquals(real.key, tracker.board!!.key)
+        }
+        // Both at once, as with somebody who answers faster than we look.
+        real.playAll("d2d4 d7d6")
+        assertEquals(State.MINE, look(sight(real, Chess.WHITE, ends("d7d6"))))
+        assertEquals(real.key, tracker.board!!.key)
+    }
+
+    @Test
+    fun theColorsComeBeforeThePiece() {
+        val real = ChessBoard.start().playAll("e2e4 e7e5 g1f3")
+        show(sight(real, Chess.WHITE, ends("g1f3")), false, 600)
+        // The queen goes from d8 to h4, over e7 and g5.
+        val after = real.copy().playAll("d8h4")
+        val version = tracker.version
+        fun onTheWay(vararg at: String) = sight(real, Chess.WHITE, ends("d8h4"), at.mapTo(HashSet()) { Chess.parse("a1$it")!!.let(Chess::to) }).also {
+            it.squares[Chess.square(3, 7)] = 0
+        }
+        assertEquals(State.MINE, look(onTheWay("e7")))
+        assertEquals(after.key, tracker.board!!.key)
+        assertEquals(State.MINE, look(onTheWay("f6", "g5")))
+        assertEquals(State.MINE, look(sight(after, Chess.WHITE, ends("d8h4"))))
+        assertEquals(after.key, tracker.board!!.key)
+        assertEquals(version + 1, tracker.version)
+    }
+
+    @Test
+    fun aPieceInMyHand() {
+        val real = ChessBoard.start().playAll("e2e4 e7e5")
+        show(sight(real, Chess.WHITE, ends("e7e5")), true, 600)
+        val version = tracker.version
+        // The knight is held beside the board, then a bit over f3, where it seems to be, and then goes to c3.
+        val held = sight(real, Chess.WHITE, ends("e7e5")).also { it.squares[Chess.square(6, 0)] = 0 }
+        assertEquals(State.MOVING, show(held, true, 3000))
+        val over = sight(real.copy().playAll("g1f3"), Chess.WHITE, ends("e7e5"))
+        assertEquals(State.MOVING, show(over, true, 150))
+        assertEquals(version, tracker.version)
+        assertEquals(State.MOVING, show(over, true, 600))
+        assertEquals(State.MOVING, show(held, true, 600))
+        real.playAll("b1c3")
+        assertEquals(State.MOVING, look(sight(real, Chess.WHITE, ends("b1c3"))))
+        assertEquals(real.key, tracker.board!!.key)
+        // And nothing was lost: it can still castle.
+        assertEquals(15, tracker.board!!.castling)
+    }
+
+    @Test
+    fun aPieceUnderOurArrow() {
+        val real = ChessBoard.start().playAll("e2e4 d7d6")
+        show(sight(real, Chess.WHITE, ends("d7d6")), true, 600)
+        // The arrow goes from d1 to h5, over e2, f3 and g4, where black puts a bishop.
+        real.playAll("d1h5")
+        val covered = setOf("e2", "f3", "g4").mapTo(HashSet()) { Chess.to(Chess.parse("a1$it")!!) }
+        fun under(marks: String, hides: Int = -1) =
+            ChessSight(real.pieces().also { if (hides >= 0) it[hides] = 0 }, ends(marks), Chess.WHITE, emptySet(), covered)
+        look(under("d1h5"))
+        assertEquals(real.key, tracker.board!!.key)
+        real.playAll("c8g4")
+        assertEquals(State.MINE, look(under("c8g4", hides = Chess.square(6, 3))))
+        assertEquals(real.key, tracker.board!!.key)
+    }
+
+    @Test
+    fun remembersWhoCanCastle() {
+        val real = ChessBoard.start()
+        show(sight(real, Chess.WHITE), true)
+        real.playAll("e2e4 e7e5 e1e2 b8c6 e2e1 d7d6").let { show(sight(ChessBoard.start().playAll("e2e4 e7e5 e1e2 b8c6"), Chess.WHITE, ends("b8c6")), true, 600) }
+        show(sight(real, Chess.WHITE, ends("d7d6")), true, 600)
+        assertEquals(12, tracker.board!!.castling)
+        // Four moves that nobody saw: the board has to be read anew.
+        real.playAll("a2a3 a7a6 b2b3 b7b6 c2c3 c7c6")
+        assertEquals(State.MINE, show(sight(real, Chess.WHITE, ends("c7c6")), true, 600))
+        assertEquals(real.key, tracker.board!!.key)
     }
 }

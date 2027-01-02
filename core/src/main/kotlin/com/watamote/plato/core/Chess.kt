@@ -239,6 +239,13 @@ class ChessBoard private constructor(
         return (0 until n).map { moves[it] }.filter { isSound(it) }
     }
 
+    /** The same, only for the pieces on some squares: one bit for each. */
+    internal fun legalMoves(from: Long): List<Int> {
+        val moves = IntArray(MOST_MOVES)
+        val n = candidates(moves)
+        return (0 until n).map { moves[it] }.filter { from ushr Chess.from(it) and 1L != 0L && isSound(it) }
+    }
+
     fun isLegal(move: Int) = move in legalMoves()
 
     /** Whether the king of the player to move is safe after this move. */

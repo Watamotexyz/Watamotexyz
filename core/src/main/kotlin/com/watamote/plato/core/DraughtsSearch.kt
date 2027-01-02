@@ -51,8 +51,12 @@ class DraughtsSearch internal constructor(private val rules: DraughtsRules, thre
     /**
      * @param past positions that were there already: coming back to them wins nothing
      * @param among the only moves to choose from, if not all of them
+     * @param isQuick to stop earlier when it keeps on finding the same move
      */
-    fun think(board: DraughtsBoard, budget: Budget, past: Collection<DraughtsBoard> = emptyList(), deepest: Int = MOST_DEPTH, among: List<DraughtsMove> = emptyList()): DraughtsLine? {
+    fun think(
+        board: DraughtsBoard, budget: Budget, past: Collection<DraughtsBoard> = emptyList(), deepest: Int = MOST_DEPTH, among: List<DraughtsMove> = emptyList(),
+        isQuick: Boolean = false
+    ): DraughtsLine? {
         val moves = among.ifEmpty { board.moves() }
         if (moves.isEmpty()) return null
         val seen = LongArray(past.size).also { keys -> past.forEachIndexed { i, b -> keys[i] = key(b.myMen, b.myKings, b.theirMen, b.theirKings, b.isMine) } }
@@ -61,7 +65,7 @@ class DraughtsSearch internal constructor(private val rules: DraughtsRules, thre
         // The others fill the table with what the first one will need.
         val helpers = players.drop(1).map { p -> Thread { p.run(deepest) }.apply { priority = Thread.currentThread().priority; start() } }
         val first = players[0]
-        first.run(deepest)
+        first.run(deepest, if (isQuick) budget.part(budget.left * 2 / 5) else null)
         mine.stop()
         helpers.forEach { it.join() }
         return DraughtsLine(line(board, first.best ?: moves[0]), first.score, first.depth)
@@ -120,9 +124,11 @@ class DraughtsSearch internal constructor(private val rules: DraughtsRules, thre
             depth = 0
         }
 
-        fun run(deepest: Int) {
+        /** @param enough when this is over, the same move for [STEADY] depths is good enough */
+        fun run(deepest: Int, enough: Budget? = null) {
             try {
                 var guess = 0
+                var steady = 0
                 for (d in 1..deepest) {
                     if (number % 2 == 1 && d > 1 && d % 2 == 0 && d + 1 <= deepest) continue
                     // Most often the answer is close to the previous one.
@@ -140,9 +146,11 @@ class DraughtsSearch internal constructor(private val rules: DraughtsRules, thre
                         guess = found
                         break
                     }
+                    steady = if (top == best && abs(guess - score) < CALM) steady + 1 else 0
                     best = top
                     score = guess
                     depth = d
+                    if (enough != null && steady >= STEADY && enough.isOver) break
                     if (abs(guess) > SURE && WIN - abs(guess) <= d) break
                 }
             } catch (e: OutOfTime) {
@@ -280,6 +288,9 @@ class DraughtsSearch internal constructor(private val rules: DraughtsRules, thre
     }
 
     companion object {
+        private const val STEADY = 3
+        /** In hundredths of a man: with more than that, something was found. */
+        private const val CALM = 30
         const val WIN = 30_000
         const val SURE = 29_000
         private const val PLY = 2

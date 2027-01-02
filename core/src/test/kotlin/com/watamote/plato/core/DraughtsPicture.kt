@@ -3,8 +3,8 @@ package com.watamote.plato.core
 import java.awt.BasicStroke
 import java.awt.Color
 import java.awt.Font
+import java.awt.GradientPaint
 import java.awt.Graphics2D
-import java.awt.RadialGradientPaint
 import java.awt.RenderingHints
 import java.awt.Shape
 import java.awt.geom.Ellipse2D
@@ -27,7 +27,7 @@ internal class DraughtsPicture(
     private val isMyTurn: Boolean = true,
     private val hasHeader: Boolean = true,
     /** On a red king. */
-    private val crown: Int = 0x6b4226
+    private val crown: Int = 0xecc8a8
 ) {
     private val size = board.rules.size
     val grid = ChessGrid(20.5f, 471.5f, 678.8f / size, size)
@@ -85,19 +85,29 @@ internal class DraughtsPicture(
         val y = grid.top + (board.rules.row(square) + 0.5f) * p
         fun disk(r: Float, dy: Float = 0f) = Ellipse2D.Float(x - r * p, y - r * p + dy * p, 2 * r * p, 2 * r * p)
         fill(disk(0.45f, 0.03f), 0x150904, 150)
-        val (light, dark) = if (kind > 0) Color(0xebdcbf) to Color(0xa89a80) else Color(0xbe2020) to Color(0x420404)
-        g.paint = RadialGradientPaint(x - 0.12f * p, y - 0.15f * p, 0.62f * p, floatArrayOf(0f, 1f), arrayOf(light, dark))
-        g.fill(disk(0.44f))
+        val (light, dark) = if (kind > 0) Color(0xf0e4cb) to Color(0xa89a80) else Color(0xc92626) to Color(0x5a0c0c)
+        g.paint = GradientPaint(x, y - 0.43f * p, light, x, y + 0.43f * p, dark)
+        g.fill(disk(0.435f))
+        // The middle is hollow: the light comes from the other side.
+        g.paint = GradientPaint(x, y - 0.35f * p, dark, x, y + 0.25f * p, light)
+        g.fill(disk(0.345f))
         g.color = dark
-        g.stroke = BasicStroke(0.025f * p)
-        g.draw(disk(0.27f))
-        if (kind in -1..1) return g.draw(disk(0.1f))
-        val shape = Path2D.Float().apply {
-            moveTo(x - 0.17f * p, y + 0.15f * p)
-            for ((dx, dy) in listOf(-0.2f to -0.1f, -0.09f to 0.02f, 0f to -0.16f, 0.09f to 0.02f, 0.2f to -0.1f, 0.17f to 0.15f)) lineTo(x + dx * p, y + dy * p)
+        g.stroke = BasicStroke(0.02f * p)
+        g.draw(disk(0.345f))
+        if (kind in -1..1) return g.draw(disk(0.15f))
+        val color = if (kind > 0) 0x6b4226 else crown
+        fun dot(px: Float, py: Float, r: Float) = fill(Ellipse2D.Float(x + (px - r) * p, y + (py - r) * p, 2 * r * p, 2 * r * p), color)
+        dot(0f, -0.196f, 0.046f)
+        dot(-0.232f, -0.106f, 0.03f)
+        dot(0.235f, -0.106f, 0.03f)
+        fill(Path2D.Float().apply {
+            moveTo(x - 0.169f * p, y + 0.123f * p)
+            for ((dx, dy) in listOf(-0.232f to -0.09f, -0.1f to 0f, -0.06f to -0.1f, 0f to -0.16f, 0.06f to -0.1f, 0.1f to 0f, 0.235f to -0.09f, 0.169f to 0.123f)) {
+                lineTo(x + dx * p, y + dy * p)
+            }
             closePath()
-        }
-        fill(shape, if (kind > 0) 0x6b4226 else crown)
+        }, color)
+        fill(Rectangle2D.Float(x - 0.169f * p, y + 0.149f * p, 0.338f * p, 0.053f * p), color)
     }
 
     private fun fill(shape: Shape, color: Int, alpha: Int = 255) {
