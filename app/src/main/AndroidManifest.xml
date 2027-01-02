@@ -6,10 +6,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- To open Plato by itself once started, and to draw the words through Plato Geste. -->
+    <!-- To open Plato by itself once started. -->
     <queries>
         <package android:name="com.plato.android" />
-        <package android:name="com.watamote.plato.hand" />
     </queries>
 
     <application

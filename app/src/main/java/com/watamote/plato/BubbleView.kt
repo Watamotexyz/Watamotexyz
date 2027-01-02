@@ -50,12 +50,6 @@ class BubbleView(
 
     private val portal = requireNotNull(context.getDrawable(R.drawable.portal)).mutate().apply { colorFilter = State.IDLE.filter }
 
-    /** A finger is on it. */
-    var isHeld = false
-        private set
-    /** While the game is touched in place of the user: that must not take the button along. */
-    var isFixed = false
-
     private var lastX = 0f
     private var lastY = 0f
     private var moved = false
@@ -83,7 +77,6 @@ class BubbleView(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                isHeld = true
                 lastX = event.rawX
                 lastY = event.rawY
                 moved = false
@@ -93,10 +86,7 @@ class BubbleView(
             MotionEvent.ACTION_MOVE -> {
                 val dx = event.rawX - lastX
                 val dy = event.rawY - lastY
-                if (isFixed) {
-                    lastX = event.rawX
-                    lastY = event.rawY
-                } else if (moved || hypot(dx, dy) > ViewConfiguration.get(context).scaledTouchSlop) {
+                if (moved || hypot(dx, dy) > ViewConfiguration.get(context).scaledTouchSlop) {
                     removeCallbacks(longPress)
                     moved = true
                     onDrag(dx, dy)
@@ -105,14 +95,10 @@ class BubbleView(
                 }
             }
             MotionEvent.ACTION_UP -> {
-                isHeld = false
                 removeCallbacks(longPress)
                 if (!moved && !longPressed) onTap()
             }
-            MotionEvent.ACTION_CANCEL -> {
-                isHeld = false
-                removeCallbacks(longPress)
-            }
+            MotionEvent.ACTION_CANCEL -> removeCallbacks(longPress)
         }
         return true
     }

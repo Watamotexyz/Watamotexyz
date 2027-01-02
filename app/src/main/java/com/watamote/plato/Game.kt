@@ -101,9 +101,6 @@ abstract class Game(protected val host: Host) {
 
     open fun onPointed(at: Pt) = Unit
 
-    /** The user touched a part of the screen that the game asked for, see [Overlay.setPads]. */
-    open fun onTouched(at: Pt) = Unit
-
     /** Whether there is another advice than the one on screen: a long press on our button asks for it. */
     open val canSkip get() = false
 

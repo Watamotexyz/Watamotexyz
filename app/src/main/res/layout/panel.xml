@@ -214,21 +214,6 @@
                 </com.google.android.material.button.MaterialButtonToggleGroup>
 
                 <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/fingers"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:minHeight="48dp"
-                    android:text="@string/helps_fingers"
-                    android:textSize="16sp" />
-
-                <TextView
-                    android:id="@+id/hand"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingBottom="8dp"
-                    android:textSize="14sp" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/detection"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

@@ -170,10 +170,6 @@ class Watcher(
         recompute()
     }
 
-    fun onPadTap(x: Float, y: Float) {
-        if (mode == Mode.PLAYING && !isPaused) guarded { game.onTouched(Pt(x / scale, y / scale)) }
-    }
-
     // --- Is there something to do in a game? ---
 
     private fun waitForGame() {
@@ -338,7 +334,6 @@ class Watcher(
         hasMessage = false
         change {
             setTouchable(false)
-            setPads(emptyList())
             setBubbleState(BubbleView.State.IDLE)
             show(OverlayContent())
         }
@@ -356,7 +351,6 @@ class Watcher(
         askedUntil = 0
         ui {
             setTouchable(false)
-            setPads(emptyList())
             setBubbleState(BubbleView.State.IDLE)
             show(OverlayContent(title = text, textY = frameY * scale))
         }
