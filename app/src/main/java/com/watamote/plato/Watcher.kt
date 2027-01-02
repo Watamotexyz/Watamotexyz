@@ -8,7 +8,6 @@ import android.util.Log
 import com.watamote.plato.core.Area
 import com.watamote.plato.core.Frame
 import com.watamote.plato.core.Pt
-import com.watamote.plato.ui.MainActivity
 
 /**
  * Follows what happens in Plato. It looks at the screen every time something changes there: as soon
@@ -105,9 +104,7 @@ class Watcher(
     }
 
     private fun showMenu() {
-        val alone = options.playsAlone
-        val items = listOf(MenuView.Item("Jouer tout seul : " + if (alone) "OUI" else "NON", alone, ::switchPlaysAlone)) +
-            game.choices() + listOf(
+        val items = game.choices() + listOf(
             MenuView.Item("Recalculer") { worker.post(::recompute) },
             MenuView.Item(if (debug) "Cacher la détection" else "Voir ce qui est détecté", debug) {
                 worker.post(::switchDebug)
@@ -138,16 +135,6 @@ class Watcher(
         if (mode == Mode.THINKING) return
         askedUntil = SystemClock.uptimeMillis() + ASKED_MS
         reset()
-    }
-
-    /** Main thread. */
-    private fun switchPlaysAlone() {
-        val alone = !options.playsAlone
-        options.playsAlone = alone
-        ui { setPlaysAlone(alone) }
-        if (alone && !Hand.isReady(context)) MainActivity.askForHand(context)
-        // The advice on screen says who is going to play.
-        worker.post { if (mode == Mode.PLAYING) recompute() }
     }
 
     fun onScreenTap(x: Float, y: Float) {

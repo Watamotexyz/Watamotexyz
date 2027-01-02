@@ -3,7 +3,6 @@ package com.watamote.plato
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.PixelFormat
-import android.graphics.PointF
 import android.graphics.RectF
 import android.hardware.input.InputManager
 import android.os.Build
@@ -85,10 +84,6 @@ class Overlay(
         bubble.state = state
     }
 
-    fun setPlaysAlone(alone: Boolean) {
-        bubble.playsAlone = alone
-    }
-
     fun showMenu(items: List<MenuView.Item>) {
         // Touching the button closes an open menu: do not open it again right away.
         if (menu != null || SystemClock.uptimeMillis() - menuClosedAt < 400) return closeMenu()
@@ -114,26 +109,6 @@ class Overlay(
             onMenu(false)
         }
         menu = null
-    }
-
-    /** Plays in place of the user, without touching our own button by mistake. */
-    fun play(gesture: Gesture) {
-        // The phone would drop one of the two fingers.
-        if (bubble.isHeld) return
-        closeMenu()
-        when (gesture) {
-            is Gesture.Touch -> gesture.places.firstOrNull(::isFree)?.let { Hand.touch(context, it, gesture.millis) }
-            // Only the start matters: from there on, the game follows the finger everywhere.
-            is Gesture.Slide ->
-                if (isFree(gesture.from)) Hand.slide(context, gesture.from, gesture.to)
-                else if (isFree(gesture.to)) Hand.slide(context, gesture.to, gesture.from)
-            is Gesture.Path -> if (isFree(gesture.points[0])) Hand.follow(context, gesture.points, gesture.millis)
-        }
-    }
-
-    private fun isFree(p: PointF): Boolean {
-        val margin = dp(6).toFloat()
-        return !buttonArea().apply { inset(-margin, -margin) }.contains(p.x, p.y)
     }
 
     private fun buttonArea() = with(bubbleParams) {

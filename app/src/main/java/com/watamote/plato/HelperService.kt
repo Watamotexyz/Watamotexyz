@@ -1,6 +1,5 @@
 package com.watamote.plato
 
-import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -83,10 +82,9 @@ class HelperService : Service() {
             onScreenTap = { x, y -> worker.post { watcher.onScreenTap(x, y) } },
             onMenu = { isOpen -> worker.post { watcher.onMenu(isOpen) } },
             onButtonMoved = { area -> worker.post { watcher.onButtonMoved(area) } }
-        ).apply { setPlaysAlone(options.playsAlone) }
+        )
         watcher.start()
-        if (options.playsAlone) Hand.prepare(this)
-        running = this
+        isRunning = true
         return START_NOT_STICKY
     }
 
@@ -128,7 +126,7 @@ class HelperService : Service() {
         main.removeCallbacksAndMessages(null)
         overlay?.remove()
         overlay = null
-        running = null
+        isRunning = false
         super.onDestroy()
     }
 
@@ -139,14 +137,8 @@ class HelperService : Service() {
         private const val EXTRA_DATA = "data"
 
         /** Main thread only. */
-        @SuppressLint("StaticFieldLeak") // cleared when the service stops
-        private var running: HelperService? = null
-        val isRunning get() = running != null
-
-        /** After a change made in the main screen. */
-        fun refreshOptions() {
-            running?.let { it.overlay?.setPlaysAlone(Options(it).playsAlone) }
-        }
+        var isRunning = false
+            private set
 
         fun start(context: Context, resultCode: Int, data: Intent) {
             context.startForegroundService(

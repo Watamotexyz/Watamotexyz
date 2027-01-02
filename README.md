@@ -55,32 +55,12 @@ victoire au plus riche quand les tours sont finis. Les loyers lus à l'écran re
 - montre le chemin à tracer : départ en vert, flèches et numéros, du mot qui rapporte le plus pour
   le temps qu'il prend jusqu'aux plus petits ;
 - passe au mot suivant dès que le doigt a fini le mot ; toucher le bouton rond saute un mot, un
-  appui long ouvre le menu (langue forcée, jouer tout seul...).
+  appui long ouvre le menu (langue forcée...).
 
 Plato ne dit pas quel dictionnaire il utilise : un mot conseillé peut être refusé, surtout ceux
 marqués « mot rare », que toutes les listes n'ont pas. Listes utilisées : ENABLE (domaine public) et
 Letterpress (CC0) pour l'anglais, Letterpress (CC0) et
 [Grammalecte](https://grammalecte.net) 7.5 (MPL 2.0) pour le français.
-
-## Jouer tout seul
-Au Puissance 4, aux petits carrés, à Bankroll et à la boîte à mots, l'appli peut aussi toucher
-l'écran à ta place. C'est coupé au départ ; l'interrupteur est dans l'appli et dans le menu du bouton rond.
-
-Android réserve ça à l'autorisation d'accessibilité, et Play Protect bloque les applis installées à
-la main qui la demandent. Elle est donc dans une petite appli à part, facultative, **Plato Auto** :
-Plato Helper s'installe et se met à jour normalement sans elle. Plato Auto ne sert qu'à toucher
-l'écran quand Plato Helper le lui demande : elle ne lit rien, n'a pas accès à Internet, et refuse
-les demandes des autres applis. Elle explique aussi comment donner l'autorisation si Android répond
-« Paramètre restreint ».
-
-Rien ne se passe ? Dans Plato Helper, « Tester le toucher automatique » dit si Plato Auto répond.
-Certains téléphones (Xiaomi, Redmi...) la mettent en pause pour économiser la batterie, même si
-l'autorisation reste affichée « activée » : dans la fiche de l'appli, activer « Démarrage
-automatique » et choisir « Aucune restriction » pour la batterie, puis désactiver et réactiver
-l'autorisation.
-
-À garder pour les parties entre amis : contre de vrais joueurs c'est de la triche, et Plato
-pourrait bloquer le compte.
 
 ## Utilisation
 1. Installer l'APK (autoriser les sources inconnues).
@@ -89,7 +69,7 @@ pourrait bloquer le compte.
 4. Lancer une partie, l'aide apparaît à ton tour.
 
 Bouton rond : gris = pas ton tour, orange = calcul en cours, vert = à toi de jouer. Le toucher
-ouvre un menu (jouer tout seul, force du golf, recalculer, voir ce qui est détecté) ; on peut aussi
+ouvre un menu (force du golf, recalculer, voir ce qui est détecté) ; on peut aussi
 le déplacer.
 
 ## Code
@@ -104,16 +84,13 @@ le déplacer.
   - `Brains`, `Budget` : calcul sur tous les cœurs du téléphone, en temps limité
 - `app/` : capture d'écran (`ScreenCapture`), affichage (`Overlay`, `OverlayView`), suivi de la
   partie (`Watcher`), un fichier par jeu (`FourGame`, `BoxGame`, `GolfGame`, `BankrollGame`, `WordGame`),
-  service (`HelperService`), demandes à Plato Auto (`Hand`).
-- `hand/` : Plato Auto, qui touche l'écran (`TouchService`) à la demande de Plato Helper
-  (`OrderProvider`). Les deux se reconnaissent à leur signature.
+  service (`HelperService`).
 - `tools/four_book.py` : fabrique la table d'ouvertures `four_book.bin`.
 - `tools/word_lists.py` : fabrique les dictionnaires `words_en.bin` et `words_fr.bin`.
 
 ```bash
 ./gradlew :core:test            # tests
 ./gradlew :app:assembleRelease  # Plato Helper, dans app/build/outputs/apk/release/
-./gradlew :hand:assembleRelease # Plato Auto, dans hand/build/outputs/apk/release/
 # rejouer des captures avec le code exact de l'appli :
 ./gradlew :core:test -Pplato.replay=golf.png -Pplato.out=/tmp/sortie
 ./gradlew :core:test -Pplato.grids=puissance4.png,bankroll.png

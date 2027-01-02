@@ -25,7 +25,6 @@ class BankrollGame(host: Host) : Game(host) {
     private val facts = BankrollFacts.load(host.options.bankrollPrices)
     private val tracker = BankrollTracker(facts)
     private val adviser = BankrollAdviser(facts)
-    private val hands = Hands(host)
 
     /** Where the board is in the frame. */
     private var grid: BankrollGrid? = null
@@ -147,7 +146,6 @@ class BankrollGame(host: Host) : Game(host) {
             state = now
             advice = best
             misses = 0
-            hands.newMove()
             draw()
         }
     }
@@ -166,17 +164,9 @@ class BankrollGame(host: Host) : Game(host) {
         val all = seen ?: return
         val now = state ?: return
         val a = advice ?: return
-        val alone = hands.ready && !hands.gaveUp
-        val (title, why) = describe(now, a, alone)
-        val trouble = hands.trouble
-        val hint = when {
-            trouble != null -> trouble
-            hands.ready && hands.gaveUp -> "${hands.report} : à toi de jouer"
-            alone && isManual -> "$why, sinon je lance"
-            else -> why
-        }
+        val (title, why) = describe(now, a)
         val content = OverlayContent(
-            title = title, subtitle = listOf(hint, odds(a)).filter { it.isNotEmpty() }.joinToString("\n"),
+            title = title, subtitle = listOf(why, odds(a)).filter { it.isNotEmpty() }.joinToString("\n"),
             textY = textY(all.grid), good = a.why == BankrollAdvice.Why.COMPLETES,
             bank = BankDrawing(
                 button = if (isManual) null else button()?.let { RectF(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()) },
@@ -231,14 +221,14 @@ class BankrollGame(host: Host) : Game(host) {
     private fun name(square: Int) = Bankroll.squares[square].name
 
     /** What to do, and why or how. */
-    private fun describe(state: BankrollState, a: BankrollAdvice, alone: Boolean): Pair<String, String> = when (val action = a.action) {
-        BankrollAction.Roll -> (if (alone) "Je lance le dé" else "Lance le dé") to ""
-        BankrollAction.Buy -> (if (alone) "J'achète ${name(state.at[0])}" else "Achète ${name(state.at[0])}") to when (a.why) {
+    private fun describe(state: BankrollState, a: BankrollAdvice): Pair<String, String> = when (val action = a.action) {
+        BankrollAction.Roll -> "Lance le dé" to ""
+        BankrollAction.Buy -> "Achète ${name(state.at[0])}" to when (a.why) {
             BankrollAdvice.Why.COMPLETES -> "Tu auras toute la couleur !"
             BankrollAdvice.Why.STOPS_THEM -> "Sinon l'autre peut avoir toute la couleur"
             else -> ""
         }
-        BankrollAction.Pass -> (if (alone) "Je passe ${name(state.at[0])}" else "Passe, garde ton argent") to
+        BankrollAction.Pass -> "Passe, garde ton argent" to
             if (a.why == BankrollAdvice.Why.SPOILED) "L'autre a déjà une ville de cette couleur" else ""
         is BankrollAction.Build -> "Construis sur ${name(action.square)}" to "Touche la ville avant de lancer"
         is BankrollAction.Sell -> "Vends ${name(action.square)}" to "Touche la ville avant de lancer"
@@ -285,13 +275,9 @@ class BankrollGame(host: Host) : Game(host) {
             val again = read(sight, frame, found, now)
             if (again != null && !again.isLike(shown)) return done()
         }
-        val at = button() ?: return
-        val touch = Gesture.Touch(listOf(PointF((at.left + at.right) / 2f, (at.top + at.bottom) / 2f)))
-        if (hands.ready && hands.play(if (isManual) MANUAL_MS else READ_MS, listOf(touch))) draw()
     }
 
     private fun done() {
-        hands.onPlayed()
         forget()
         host.reset()
     }
@@ -303,8 +289,5 @@ class BankrollGame(host: Host) : Game(host) {
         const val CHECK_MS = 700L
         const val TROUBLE_MS = 4000L
         const val BUDGET_MS = 700L
-        /** Playing alone: time left to see the advice, and to do what only the player can. */
-        const val READ_MS = 700L
-        const val MANUAL_MS = 9000L
     }
 }

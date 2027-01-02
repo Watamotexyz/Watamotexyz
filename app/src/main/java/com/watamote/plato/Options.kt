@@ -7,11 +7,6 @@ import com.watamote.plato.core.WordLanguage
 class Options(context: Context) {
     private val saved = context.getSharedPreferences("options", Context.MODE_PRIVATE)
 
-    /** Play without waiting for the user, in the games where that is possible. */
-    var playsAlone: Boolean
-        get() = saved.getBoolean("plays_alone", false)
-        set(value) = saved.edit().putBoolean("plays_alone", value).apply()
-
     /** What the user adds to every strength advised in mini golf, in percent of it. */
     var golfCorrection: Int
         get() = saved.getInt("golf_correction", 0)

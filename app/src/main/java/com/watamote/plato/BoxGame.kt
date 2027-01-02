@@ -1,6 +1,5 @@
 package com.watamote.plato
 
-import android.graphics.PointF
 import com.watamote.plato.core.Area
 import com.watamote.plato.core.BoxAdvice
 import com.watamote.plato.core.BoxBoard
@@ -15,7 +14,6 @@ import com.watamote.plato.core.Frame
 
 /** Dots and boxes, "petits carrés": whoever closes a box gets it and plays again. */
 class BoxGame(host: Host) : Game(host) {
-    private val hands = Hands(host)
     private val presence = Presence()
     /** For the size of the board that is played the most often, until another one comes. */
     private var brain = BoxBrain(BoxLayout(5, 5), host::later)
@@ -68,8 +66,6 @@ class BoxGame(host: Host) : Game(host) {
     }
 
     private fun show(now: BoxBoard, best: BoxAdvice) {
-        // The same board again: what was tried did not work, keep counting.
-        if (now != shown || advice == null) hands.newMove()
         mirage = other.takeIf { now == shown }
         other = null
         overSince = 0
@@ -82,16 +78,10 @@ class BoxGame(host: Host) : Game(host) {
 
     private fun draw(now: BoxBoard, a: BoxAdvice) {
         val g = grid ?: return
-        val trouble = hands.trouble
-        val (title, detail) = describe(a, hands.ready && !hands.gaveUp)
+        val (title, detail) = describe(a)
         val (from, to) = g.ends(a.line)
         val content = OverlayContent(
-            title = title,
-            subtitle = when {
-                trouble != null -> trouble
-                hands.ready && hands.gaveUp -> "${hands.report} : trace-le toi-même"
-                else -> detail
-            },
+            title = title, subtitle = detail,
             textY = textY(g) * host.scale, good = a.outlook == BoxOutlook.WIN || a.move == BoxMove.TAKE,
             box = BoxDrawing(
                 from = screen(from), to = screen(to), pitch = g.pitch * host.scale,
@@ -104,17 +94,16 @@ class BoxGame(host: Host) : Game(host) {
         host.ui { show(content) }
     }
 
-    private fun describe(a: BoxAdvice, alone: Boolean): Pair<String, String> {
+    private fun describe(a: BoxAdvice): Pair<String, String> {
         val boxes = if (a.boxes > 1) "${a.boxes} carrés" else "1 carré"
         val sure = a.outlook == BoxOutlook.WIN
         return when (a.move) {
-            BoxMove.TAKE -> (if (alone) "Je ferme $boxes" else "Ferme $boxes !") to "Et on rejoue"
-            BoxMove.LEAVE -> (if (alone) "Je trace ici" else "Trace ici, ne les ferme pas") to
+            BoxMove.TAKE -> "Ferme $boxes !" to "Et on rejoue"
+            BoxMove.LEAVE -> "Trace ici, ne les ferme pas" to
                 "Je lui laisse $boxes : il devra ouvrir les suivants"
-            BoxMove.SAFE -> (if (alone) "Je trace ici" else "Trace ici") to
-                if (!sure) "Ça ne lui donne aucun carré"
-                else if (alone) "Victoire assurée" else "Victoire assurée si tu suis tous mes traits"
-            BoxMove.GIVE -> (if (alone) "Je trace ici" else "Trace ici") to
+            BoxMove.SAFE -> "Trace ici" to
+                if (sure) "Victoire assurée si tu suis tous mes traits" else "Ça ne lui donne aucun carré"
+            BoxMove.GIVE -> "Trace ici" to
                 if (sure || !a.forced) "Je lui laisse $boxes exprès, pour en reprendre plus"
                 else "Obligé d'en donner : $boxes, le moins cher"
         }
@@ -136,24 +125,18 @@ class BoxGame(host: Host) : Game(host) {
         val frame = sight.frame ?: return
         val isThere = BoxDetector.findGrid(frame, g) != null
         if (presence.isGone(isThere, sight.time)) return host.reset()
-        if (!isThere && !hands.canPlayBlind) return
-        val now = if (isThere) BoxDetector.read(frame, g, turn).board else before
+        if (!isThere) return
+        val now = BoxDetector.read(frame, g, turn).board
         if (now != before && now != mirage) {
             // Our own drawing is over the board: a line that is hard to see can come and go.
             if (now != other) otherSince = sight.time
             other = now
-            if (a.line in now.drawn || sight.time - otherSince >= OTHER_MS) return played()
+            if (a.line in now.drawn || sight.time - otherSince >= OTHER_MS) played()
         } else other = null
-        if (!hands.ready) return
-        val (from, to) = g.ends(a.line).let { screen(it.first) to screen(it.second) }
-        fun along(t: Float) = PointF(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t)
-        val ways = listOf(Gesture.Touch(listOf(along(0.5f), along(0.38f), along(0.62f))), Gesture.Slide(from, to), Gesture.Touch(listOf(along(0.5f)), 300))
-        if (hands.play(if (a.move == BoxMove.TAKE) TAKE_MS else READ_MS, ways)) draw(before, a)
     }
 
     /** Closing a box gives another turn: then the next look finds what to do next. */
     private fun played() {
-        hands.onPlayed()
         advice = null
         host.reset()
     }
@@ -164,8 +147,5 @@ class BoxGame(host: Host) : Game(host) {
         const val UNSURE_MS = 700L
         const val OTHER_MS = 250L
         const val OVER_MS = 100L
-        /** Playing alone: time left to see the advice. */
-        const val READ_MS = 350L
-        const val TAKE_MS = 150L
     }
 }

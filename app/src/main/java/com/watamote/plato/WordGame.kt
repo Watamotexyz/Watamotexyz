@@ -1,11 +1,8 @@
 package com.watamote.plato
 
-import android.graphics.PointF
-import android.os.SystemClock
 import com.watamote.plato.core.Area
 import com.watamote.plato.core.FoundWord
 import com.watamote.plato.core.Frame
-import com.watamote.plato.core.Pt
 import com.watamote.plato.core.WordBoard
 import com.watamote.plato.core.WordDetector
 import com.watamote.plato.core.WordDictionary
@@ -33,12 +30,6 @@ class WordGame(host: Host) : Game(host) {
     /** Those of the previous word, as long as the game shows them. */
     private val old = HashSet<Int>()
     private var misses = 0
-
-    // When we play alone
-    private var playAt = 0L
-    private var tries = 0
-    private var failures = 0
-    private var tileMillis = TILE_MS
 
     override val pace = 35L
 
@@ -101,37 +92,25 @@ class WordGame(host: Host) : Game(host) {
         val language = host.options.wordLanguage ?: all.language ?: host.options.lastWordLanguage
         host.options.lastWordLanguage = language
         if (solver == null || asked) solver = WordSolver(all, WordDictionary.of(language))
-        failures = 0
         trace.clear()
         old.clear()
         misses = 0
-        host.present(this, needsTurn = false) { next(PAUSE_MS) }
+        host.present(this, needsTurn = false) { next() }
     }
 
     /** Shows another word. */
-    private fun next(pause: Long) {
+    private fun next() {
         word = solver?.next(last)
-        tries = 0
-        playAt = SystemClock.uptimeMillis() + pause
         draw()
     }
-
-    private val isAlone get() = host.options.playsAlone && trouble == null && failures < MAX_FAILURES
-    private val trouble get() = Hand.trouble(host.context, host.options)
-    /** The last one that was shown. */
-    private var shownTrouble: String? = null
 
     private fun draw() {
         val g = grid ?: return
         val all = solver ?: return
         val now = word
         val left = all.words.size
-        val trouble = trouble
-        shownTrouble = trouble
-        val hint = when {
-            now == null -> "Il n'y a plus rien à trouver"
-            trouble != null -> trouble
-            host.options.playsAlone && !isAlone -> "Je n'arrive pas à tracer : à toi de jouer"
+        val hint = when (now) {
+            null -> "Il n'y a plus rien à trouver"
             else -> "+${now.points} point${if (now.points > 1) "s" else ""}" + (if (now.isSure) "" else " (mot rare)") + " · encore ${left - 1}"
         }
         val language = if ((host.options.wordLanguage ?: board?.language ?: host.options.lastWordLanguage) == WordLanguage.FRENCH) "français" else "anglais"
@@ -184,19 +163,15 @@ class WordGame(host: Host) : Game(host) {
             if (now != null && trace.size == now.path.size && trace.containsAll(now.path)) return played(now, touched)
             if (wasEmpty) draw()
         }
-        if (trouble != shownTrouble) draw()
-        // Paused by the phone, it can also come back.
-        if (lit.isEmpty() && (isAlone || host.options.playsAlone && Hand.isPaused)) playAlone(g)
     }
 
     /** The finger went through the whole word: no need to wait to show the next one. */
     private fun played(now: FoundWord, touched: List<Int>) {
         solver?.remove(now)
         last = now
-        failures = 0
         old.addAll(touched)
         trace.clear()
-        next(PAUSE_MS)
+        next()
     }
 
     /** The finger left before the end of the word on screen. */
@@ -205,58 +180,30 @@ class WordGame(host: Host) : Game(host) {
         val drawn = solver?.drawn(trace)
         // The last tile may have been too quick to be seen.
         val almost = now != null && trace.size >= 3 && trace == now.path.dropLast(1)
-        val size = trace.size
         trace.clear()
         when {
-            almost && now != null -> {
+            almost -> {
                 solver?.remove(now)
                 last = now
-                next(PAUSE_MS)
+                next()
             }
             drawn != null -> {
                 solver?.remove(drawn)
                 last = drawn
                 draw()
             }
-            else -> {
-                // Some games only see the finger from time to time.
-                if (isAlone && size > 0) tileMillis = (tileMillis * 3 / 2).coerceAtMost(SLOWEST_TILE_MS)
-                playAt = SystemClock.uptimeMillis() + PAUSE_MS
-                draw()
-            }
+            else -> draw()
         }
     }
 
-    private fun playAlone(g: WordGrid) {
-        val now = word ?: return
-        val time = SystemClock.uptimeMillis()
-        if (time < playAt) return
-        if (Hand.isPaused) tries = 0
-        if (tries >= MAX_TRIES) {
-            failures++
-            return postpone()
-        }
-        tries++
-        // Turns around on the last tile, to give us the time to see that it is there.
-        val end = g.center(now.path.last())
-        val turns = listOf(-1, 1, -1, 1, 0).map { screen(Pt(end.x + it * g.radius * 0.3f, end.y)) }
-        val millis = tileMillis * (now.path.size + 1)
-        playAt = time + millis + ANSWER_MS
-        val path = Gesture.Path(now.path.map { screen(g.center(it)) } + turns, millis)
-        host.ui { play(path) }
-    }
+    override val canSkip get() = word != null
 
-    /** While we play alone, the button is there to stop that. */
-    override val canSkip get() = word != null && !isAlone
-
-    override fun skip() = postpone()
-
-    private fun postpone() {
+    override fun skip() {
         val now = word ?: return
         solver?.postpone(now)
         last = now
         trace.clear()
-        next(PAUSE_MS)
+        next()
     }
 
     private fun done() {
@@ -289,12 +236,5 @@ class WordGame(host: Host) : Game(host) {
         const val LABEL = 34
         /** From the text to the middle of the grid. */
         const val TEXT = 214f
-        // Playing alone
-        const val TILE_MS = 80L
-        const val SLOWEST_TILE_MS = 270L
-        const val PAUSE_MS = 250L
-        const val ANSWER_MS = 700L
-        const val MAX_TRIES = 3
-        const val MAX_FAILURES = 3
     }
 }
