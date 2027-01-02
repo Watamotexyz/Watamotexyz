@@ -35,6 +35,7 @@ class OverlayContent(
     val bank: BankDrawing? = null,
     val word: WordDrawing? = null,
     val pick: PickDrawing? = null,
+    val pool: PoolDrawing? = null,
     val debug: Bitmap? = null,
     val debugScale: Float = 1f,
     /** Small lines at the bottom, to check what was measured. */
@@ -111,6 +112,27 @@ class PickDrawing(
     class Known(val area: RectF, val name: String)
 }
 
+/** A shot of billiards. */
+class PoolDrawing(
+    /** Of a ball. */
+    val radius: Float,
+    val cue: PointF,
+    /** Where the cue ball has to be put before that. */
+    val place: PointF?,
+    /** Where the cue ball turns, up to where it touches the first ball. */
+    val aimed: List<PointF>,
+    /** Its way from there. */
+    val after: List<PointF>,
+    /** The way of the ball that goes into the [pocket]. */
+    val route: List<PointF>,
+    val pocket: PointF?,
+    /** The place on the power bar where the end of the stick has to be. */
+    val power: PointF?,
+    val good: Boolean,
+    /** Balls as they were recognized, to check them. */
+    val known: List<Pair<PointF, String>>
+)
+
 class OverlayView(context: Context) : View(context) {
 
     var content = OverlayContent()
@@ -186,6 +208,7 @@ class OverlayView(context: Context) : View(context) {
         c.bank?.let { drawBank(canvas, it) }
         c.word?.let { drawWord(canvas, it) }
         c.pick?.let { drawPick(canvas, it) }
+        c.pool?.let { drawPool(canvas, it) }
         for ((i, note) in c.notes.asReversed().withIndex()) {
             drawNote(canvas, centerX, location[1] + height - sp(70f + 15f * i), note)
         }
@@ -351,6 +374,63 @@ class OverlayView(context: Context) : View(context) {
         linkShadow.strokeWidth = sp(2.5f)
         canvas.drawPath(arrow, linkShadow)
         canvas.drawPath(arrow, wordArrow)
+    }
+
+    /**
+     * Two thin lines on both sides of where the white line of the game has to be, and a ring around
+     * where its own ring has to be: both stay visible, for the player and for PoolDetector.
+     */
+    private fun drawPool(canvas: Canvas, p: PoolDrawing) {
+        val r = p.radius
+        val color = if (p.good) link else wordLink
+        fun line(a: PointF, b: PointF, side: Float, skipA: Float, skipB: Float, paint: Paint) {
+            val length = hypot(b.x - a.x, b.y - a.y)
+            if (length <= skipA + skipB) return
+            val c = (b.x - a.x) / length
+            val s = (b.y - a.y) / length
+            canvas.drawLine(a.x + c * skipA - s * side, a.y + s * skipA + c * side, b.x - c * skipB - s * side, b.y - s * skipB + c * side, paint)
+        }
+        fun both(width: Float, paint: Paint, draw: (Paint) -> Unit) {
+            linkShadow.strokeWidth = r * (width + 0.12f)
+            paint.strokeWidth = r * width
+            draw(linkShadow)
+            draw(paint)
+        }
+        // What the cue ball does next, thin; then the ball that goes in, as far as its pocket.
+        next.strokeWidth = r * 0.14f
+        nextShadow.strokeWidth = r * 0.26f
+        if (p.after.size > 1) for (paint in listOf(nextShadow, next)) {
+            canvas.drawPath(pathOf(p.after), paint)
+            canvas.drawCircle(p.after.last().x, p.after.last().y, r * 0.5f, paint)
+        }
+        next.strokeWidth = 4f
+        nextShadow.strokeWidth = 7f
+        both(0.2f, link) { paint ->
+            for ((i, leg) in p.route.zipWithNext().withIndex()) line(leg.first, leg.second, 0f, if (i == 0) r * 1.35f else 0f, 0f, paint)
+            p.route.firstOrNull()?.let { canvas.drawCircle(it.x, it.y, r * 1.28f, paint) }
+            p.pocket?.let { canvas.drawCircle(it.x, it.y, r * 2.75f, paint) }
+        }
+        val start = p.place ?: p.cue
+        both(0.13f, color) { paint ->
+            for ((i, leg) in (listOf(start) + p.aimed).zipWithNext().withIndex()) for (side in listOf(-0.66f, 0.66f)) {
+                line(leg.first, leg.second, side * r, if (i == 0) r * 1.5f else 0f, if (i == p.aimed.size - 1) r * 1.3f else 0f, paint)
+            }
+        }
+        both(0.22f, color) { paint -> p.aimed.lastOrNull()?.let { canvas.drawCircle(it.x, it.y, r * 1.36f, paint) } }
+        p.place?.let { place ->
+            both(0.25f, link) { paint -> canvas.drawCircle(place.x, place.y, r * 1.4f, paint) }
+        }
+        p.power?.let { at ->
+            // On both sides of the bar: the stick moves in the middle of it.
+            for (side in listOf(-1, 1)) {
+                val x = at.x + side * r * 1.85f
+                val arrow = pathOf(listOf(PointF(x, at.y), PointF(x + side * r * 1.1f, at.y - r * 0.75f), PointF(x + side * r * 1.1f, at.y + r * 0.75f))).apply { close() }
+                linkShadow.strokeWidth = r * 0.25f
+                canvas.drawPath(arrow, linkShadow)
+                canvas.drawPath(arrow, pick)
+            }
+        }
+        for ((at, name) in p.known) canvas.drawText(name, at.x + r * 1.5f, at.y - r, label)
     }
 
     private fun drawBank(canvas: Canvas, b: BankDrawing) {

@@ -66,6 +66,7 @@ class PanelView(
         views.detection.setOnCheckedChangeListener { _, _ -> onAction(Action.SWITCH_DETECTION) }
 
         views.skip.visibility = if (state.canSkip) View.VISIBLE else View.GONE
+        if (state.playing == GameKind.POOL) views.skip.setText(R.string.choose_balls)
         views.skip.setOnClickListener { finish(Action.SKIP) }
         views.recompute.setOnClickListener { finish(Action.RECOMPUTE) }
         views.stop.setOnClickListener { finish(Action.STOP) }
