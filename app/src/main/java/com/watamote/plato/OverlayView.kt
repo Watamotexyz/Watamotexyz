@@ -34,6 +34,7 @@ class OverlayContent(
     val box: BoxDrawing? = null,
     val bank: BankDrawing? = null,
     val word: WordDrawing? = null,
+    val pick: PickDrawing? = null,
     val debug: Bitmap? = null,
     val debugScale: Float = 1f,
     /** Small lines at the bottom, to check what was measured. */
@@ -96,6 +97,19 @@ class BankDrawing(
 
 /** A word to draw with the finger: the middle of its tiles, in order. */
 class WordDrawing(val path: List<PointF>, val radius: Float)
+
+/** A card or a tile to take, and where to put it. */
+class PickDrawing(
+    val from: RectF,
+    /** Null when touching it is enough. */
+    val to: RectF? = null,
+    /** Radius of the corners. */
+    val corner: Float,
+    /** What was recognized, to check it. */
+    val known: List<Known> = emptyList()
+) {
+    class Known(val area: RectF, val name: String)
+}
 
 class OverlayView(context: Context) : View(context) {
 
@@ -171,6 +185,7 @@ class OverlayView(context: Context) : View(context) {
         c.box?.let { drawBox(canvas, it) }
         c.bank?.let { drawBank(canvas, it) }
         c.word?.let { drawWord(canvas, it) }
+        c.pick?.let { drawPick(canvas, it) }
         for ((i, note) in c.notes.asReversed().withIndex()) {
             drawNote(canvas, centerX, location[1] + height - sp(70f + 15f * i), note)
         }
@@ -295,6 +310,47 @@ class OverlayView(context: Context) : View(context) {
             canvas.drawText("${i + 1}", x, y + r * 0.15f, label)
         }
         label.textSize = sp(13f)
+    }
+
+    /** Around them, never on them: they must stay readable, for the player and for our detectors. */
+    private fun drawPick(canvas: Canvas, p: PickDrawing) {
+        fun frame(area: RectF, color: Paint) {
+            val margin = sp(3.5f)
+            val around = RectF(area).apply { inset(-margin, -margin) }
+            linkShadow.strokeWidth = sp(6.5f)
+            color.strokeWidth = sp(4f)
+            canvas.drawRoundRect(around, p.corner + margin, p.corner + margin, linkShadow)
+            canvas.drawRoundRect(around, p.corner + margin, p.corner + margin, color)
+        }
+        p.to?.let { to ->
+            frame(to, wordLink)
+            drawArrow(canvas, p.from, to)
+        }
+        frame(p.from, link)
+        for (k in p.known) {
+            canvas.drawRoundRect(k.area, p.corner, p.corner, cross.apply { strokeWidth = sp(1.5f) })
+            canvas.drawText(k.name, k.area.centerX(), k.area.centerY(), label)
+        }
+        cross.strokeWidth = 9f
+    }
+
+    /** From the top of something to the nearest side of something above it. */
+    private fun drawArrow(canvas: Canvas, from: RectF, to: RectF) {
+        val start = PointF(from.centerX(), from.top - sp(6f))
+        val end = PointF(to.centerX(), to.bottom + sp(6f))
+        val length = hypot(end.x - start.x, end.y - start.y)
+        if (end.y > start.y || length < sp(24f)) return
+        val angle = atan2(end.y - start.y, end.x - start.x)
+        fun at(distance: Float, side: Float) = PointF(
+            start.x + distance * cos(angle) - side * sin(angle), start.y + distance * sin(angle) + side * cos(angle)
+        )
+        val neck = length - sp(13f)
+        val arrow = pathOf(listOf(
+            at(0f, sp(1.5f)), at(neck, sp(3f)), at(neck, sp(8f)), at(length, 0f), at(neck, -sp(8f)), at(neck, -sp(3f)), at(0f, -sp(1.5f))
+        )).apply { close() }
+        linkShadow.strokeWidth = sp(2.5f)
+        canvas.drawPath(arrow, linkShadow)
+        canvas.drawPath(arrow, wordArrow)
     }
 
     private fun drawBank(canvas: Canvas, b: BankDrawing) {

@@ -8,5 +8,7 @@ enum class GameKind(val title: String, @DrawableRes val icon: Int) {
     BOXES("Petits carrés", R.drawable.game_boxes),
     GOLF("Mini golf", R.drawable.game_golf),
     WORDS("Boîte à mots", R.drawable.game_words),
-    BANKROLL("Bankroll", R.drawable.game_bankroll)
+    BANKROLL("Bankroll", R.drawable.game_bankroll),
+    OCHO("Ocho", R.drawable.game_ocho),
+    DOMINO("Dominos", R.drawable.game_domino)
 }

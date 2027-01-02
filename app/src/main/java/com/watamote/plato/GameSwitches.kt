@@ -15,7 +15,7 @@ class GameSwitches(context: Context, attributes: AttributeSet?) : LinearLayout(c
         for (kind in GameKind.entries) addView(MaterialSwitch(context).apply {
             text = kind.title
             textSize = 16f
-            minHeight = dp(46f)
+            minHeight = dp(42f)
             compoundDrawablePadding = dp(14f)
             setCompoundDrawablesRelativeWithIntrinsicBounds(kind.icon, 0, 0, 0)
             isChecked = options.isOn(kind)
