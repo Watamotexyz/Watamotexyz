@@ -36,13 +36,15 @@ class Watcher(
     /** The one on screen, or the last one that was: the others are looked for after it. */
     @Volatile private var game: Game = games[0]
     private var mode = Mode.WAITING
-    /** The menu hides a part of the game: nothing is done until it is closed. */
+    /** The panel hides a part of the game: nothing is done until it is closed. */
     private var isPaused = false
     /** Nothing to say until something changes on the screen. */
     private var isResting = false
     private var hasMessage = false
-    /** We asked the user to touch the button: that is not for the menu. */
+    /** We asked the user to touch the button: that is not for the panel. */
     private var expectsTap = false
+    /** Something was changed in the panel, that the advice on screen does not know. */
+    private var hasNewSettings = false
 
     // Times are those of SystemClock.uptimeMillis, or 0.
     private var lastLook = 0L
@@ -65,12 +67,20 @@ class Watcher(
     private val look = Runnable {
         nextLook = Long.MAX_VALUE
         if (!isPaused) guarded {
-            if (mode == Mode.WAITING) waitForGame() else if (mode == Mode.PLAYING) game.follow(Sight(capture))
+            when {
+                mode == Mode.WAITING -> waitForGame()
+                mode != Mode.PLAYING -> Unit
+                !isOn(game) -> reset()
+                hasNewSettings -> recompute()
+                else -> game.follow(Sight(capture))
+            }
         }
         lastLook = SystemClock.uptimeMillis()
         // No image comes while nothing moves, but some games also wait for time to pass.
         lookAt(lastLook + IDLE_MS)
     }
+
+    private fun isOn(game: Game) = options.isOn(game.kind)
 
     private fun lookAt(time: Long) {
         if (time >= nextLook) return
@@ -98,38 +108,46 @@ class Watcher(
         when {
             mode == Mode.ASKING -> reset()
             expectsTap -> recompute()
-            mode == Mode.PLAYING && game.canSkip -> guarded { game.skip() }
-            else -> showMenu()
+            else -> showPanel()
         }
     }
 
-    private fun showMenu() {
-        val items = game.choices() + listOf(
-            MenuView.Item("Recalculer") { worker.post(::recompute) },
-            MenuView.Item(if (debug) "Cacher la détection" else "Voir ce qui est détecté", debug) {
-                worker.post(::switchDebug)
-            }
+    private fun showPanel() {
+        val isPlaying = mode == Mode.PLAYING
+        val state = PanelView.State(
+            playing = if (isPlaying) game.kind else null, canSkip = isPlaying && game.canSkip, showsDetection = debug
         )
-        ui { showMenu(items) }
+        ui { showPanel(state) }
     }
 
-    fun onMenu(isOpen: Boolean) {
+    fun onPanel(isOpen: Boolean) {
         isPaused = isOpen
         if (!isOpen) lookAt(0)
+    }
+
+    fun onAction(action: PanelView.Action) {
+        when (action) {
+            PanelView.Action.RECOMPUTE -> recompute()
+            PanelView.Action.SKIP -> skip()
+            PanelView.Action.SWITCH_DETECTION -> {
+                debug = !debug
+                hasNewSettings = true
+            }
+            PanelView.Action.SETTINGS -> hasNewSettings = true
+            PanelView.Action.STOP -> Unit // for the service
+        }
+    }
+
+    private fun skip() {
+        if (mode == Mode.PLAYING && game.canSkip) guarded { game.skip() }
     }
 
     fun onButtonMoved(on: RectF) {
         button = Area((on.left / scale).toInt(), (on.top / scale).toInt(), (on.right / scale).toInt() + 1, (on.bottom / scale).toInt() + 1)
     }
 
-    fun onBubbleLongPress() {
-        if (mode == Mode.PLAYING && game.canSkip) showMenu() else switchDebug()
-    }
-
-    private fun switchDebug() {
-        debug = !debug
-        recompute()
-    }
+    /** Faster than through the panel. */
+    fun onBubbleLongPress() = skip()
 
     override fun recompute() {
         if (mode == Mode.THINKING) return
@@ -156,6 +174,7 @@ class Watcher(
         } else if (turnSince == 0L) turnSince = now
 
         for (candidate in listOf(game) + (games - game)) {
+            if (!isOn(candidate)) continue
             when (candidate.look(sight, askedUntil != 0L)) {
                 Game.Look.ABSENT -> {
                     if (candidate == game) isResting = false
@@ -189,9 +208,10 @@ class Watcher(
         if (mode != Mode.WAITING || askedUntil == 0L || sight.time < askedUntil) return
         askedUntil = 0
         val frame = sight.frame ?: return
-        val place = games.firstNotNullOfOrNull { it.placeForText(frame) }
+        val (found, place) = games.firstNotNullOfOrNull { game -> game.placeForText(frame)?.let { game to it } } ?: (null to 0f)
         when {
-            place == null -> message("Aucun jeu reconnu", frame.height * 0.8f)
+            found == null -> message("Aucun jeu reconnu", frame.height * 0.8f)
+            !isOn(found) -> message("Aide désactivée : ${found.kind.title}", place)
             sight.turn == null -> message("Ce n'est pas ton tour", place)
             else -> message("Je n'arrive pas à lire le jeu", place)
         }
@@ -223,6 +243,7 @@ class Watcher(
         val asked = askedUntil != 0L
         askedUntil = 0
         expectsTap = false
+        hasNewSettings = false
         showButton()
         ui { setBubbleState(BubbleView.State.THINKING) }
         game.think(asked)

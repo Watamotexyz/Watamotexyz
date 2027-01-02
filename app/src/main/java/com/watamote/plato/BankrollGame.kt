@@ -22,6 +22,8 @@ import kotlin.math.roundToInt
 
 /** Bankroll: what to buy, to build and to sell, and what the die can bring. */
 class BankrollGame(host: Host) : Game(host) {
+    override val kind = GameKind.BANKROLL
+
     private val facts = BankrollFacts.load(host.options.bankrollPrices)
     private val tracker = BankrollTracker(facts)
     private val adviser = BankrollAdviser(facts)

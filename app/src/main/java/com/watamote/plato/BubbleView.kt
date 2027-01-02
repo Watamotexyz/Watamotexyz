@@ -3,18 +3,16 @@ package com.watamote.plato
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import kotlin.math.hypot
 
-/**
- * Small draggable button: tap for the menu, long press to show what was detected. Its color tells
- * whose turn it is.
- */
+/** The portal: a small draggable button that opens the panel. Its color tells whose turn it is. */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 class BubbleView(
     context: Context,
@@ -23,25 +21,34 @@ class BubbleView(
     private val onDrag: (dx: Float, dy: Float) -> Unit
 ) : View(context) {
 
-    enum class State(val color: Int) {
-        IDLE(Color.argb(225, 96, 110, 122)),
-        THINKING(Color.argb(225, 255, 152, 0)),
-        MY_TURN(Color.argb(225, 76, 175, 80))
+    enum class State(colors: ColorMatrix?) {
+        /** Gray. */
+        IDLE(ColorMatrix().apply { setSaturation(0.12f) }),
+        /** Orange, and it turns. */
+        THINKING(
+            ColorMatrix(
+                floatArrayOf(
+                    0f, 1.1f, 0f, 0f, 20f,
+                    0.1f, 0.6f, 0f, 0f, 0f,
+                    0f, 0f, 0.4f, 0f, 0f,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+        ),
+        /** Green, as it is drawn. */
+        MY_TURN(null);
+
+        val filter = colors?.let(::ColorMatrixColorFilter)
     }
 
     var state = State.IDLE
         set(value) {
             field = value
-            fill.color = value.color
+            portal.colorFilter = value.filter
             invalidate()
         }
 
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = State.IDLE.color }
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        style = Paint.Style.STROKE
-        strokeWidth = 5f
-    }
+    private val portal = requireNotNull(context.getDrawable(R.drawable.portal)).mutate().apply { colorFilter = State.IDLE.filter }
 
     private var lastX = 0f
     private var lastY = 0f
@@ -53,14 +60,18 @@ class BubbleView(
         onLongPress()
     }
 
+    override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
+        // The picture has some room around the portal.
+        val more = (width * 0.05f).toInt()
+        portal.setBounds(-more, -more, width + more, height + more)
+    }
+
     override fun onDraw(canvas: Canvas) {
-        val cx = width / 2f
-        val cy = height / 2f
-        val r = minOf(cx, cy) - 4f
-        canvas.drawCircle(cx, cy, r, fill)
-        canvas.drawCircle(cx, cy, r, line)
-        canvas.drawLine(cx - r * 0.45f, cy, cx + r * 0.45f, cy, line)
-        canvas.drawLine(cx, cy - r * 0.45f, cx, cy + r * 0.45f, line)
+        // Only while thinking: each change on the screen is a new image to look at.
+        val isTurning = state == State.THINKING
+        if (isTurning) canvas.rotate(SystemClock.uptimeMillis() % TURN_MS * 360f / TURN_MS, width / 2f, height / 2f)
+        portal.draw(canvas)
+        if (isTurning) postInvalidateDelayed(FRAME_MS)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -90,5 +101,10 @@ class BubbleView(
             MotionEvent.ACTION_CANCEL -> removeCallbacks(longPress)
         }
         return true
+    }
+
+    private companion object {
+        const val TURN_MS = 1600L
+        const val FRAME_MS = 60L
     }
 }

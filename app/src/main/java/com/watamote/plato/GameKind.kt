@@ -1,0 +1,12 @@
+package com.watamote.plato
+
+import androidx.annotation.DrawableRes
+
+/** The games that we help with, in the order of the menu. Each one can be turned off, see [Options.isOn]. */
+enum class GameKind(val title: String, @DrawableRes val icon: Int) {
+    FOUR("Puissance 4", R.drawable.game_four),
+    BOXES("Petits carrés", R.drawable.game_boxes),
+    GOLF("Mini golf", R.drawable.game_golf),
+    WORDS("Boîte à mots", R.drawable.game_words),
+    BANKROLL("Bankroll", R.drawable.game_bankroll)
+}

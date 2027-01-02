@@ -13,6 +13,8 @@ import kotlin.math.hypot
 
 /** Wordbox, "boîte à mots": shows a word to draw with the finger, then the next one as soon as it is drawn. */
 class WordGame(host: Host) : Game(host) {
+    override val kind = GameKind.WORDS
+
     /** Where the letters are in the frame. */
     private var grid: WordGrid? = null
     private var searchedAt = 0L
@@ -212,20 +214,6 @@ class WordGame(host: Host) : Game(host) {
         old.clear()
         tiles = null
         host.reset()
-    }
-
-    override fun choices(): List<MenuView.Item> {
-        if (grid == null) return emptyList()
-        val now = host.options.wordLanguage
-        val (label, after) = when (now) {
-            null -> "automatique" to WordLanguage.FRENCH
-            WordLanguage.FRENCH -> "français" to WordLanguage.ENGLISH
-            WordLanguage.ENGLISH -> "anglais" to null
-        }
-        return listOf(MenuView.Item("Langue des mots : $label", now != null) {
-            host.options.wordLanguage = after
-            host.recompute()
-        })
     }
 
     private companion object {

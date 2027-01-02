@@ -6,9 +6,22 @@
     <string name="open_plato">Ouvrir Plato</string>
     <string name="permission_overlay">Autoriser l\'affichage par-dessus les autres apps</string>
     <string name="permission_notif">Autoriser les notifications</string>
-    <string name="status_idle">Appuie sur Démarrer puis ouvre ta partie dans Plato\u00A0: Puissance 4, petits carrés, mini golf, Bankroll ou boîte à mots. L\'aide apparaît toute seule à ton tour.</string>
-    <string name="status_running">Actif. Retourne dans Plato, l\'aide apparaît à ton tour.\n\nBouton rond\u00A0: gris = pas ton tour, orange = je réfléchis, vert = à toi de jouer. Touche-le pour ouvrir le menu.</string>
+    <string name="status_idle">Appuie sur Démarrer, puis lance ta partie dans Plato. L\'aide apparaît toute seule à ton tour.</string>
+    <string name="status_running">Portail ouvert\u00A0! Retourne dans Plato, l\'aide apparaît à ton tour.\n\nLe portail\u00A0: gris = pas ton tour, orange = je réfléchis, vert = à toi de jouer. Touche-le pour ouvrir le menu.</string>
     <string name="channel_capture">Capture d\'écran</string>
     <string name="notif_capture_title">Analyse de Plato</string>
     <string name="notif_capture_text">Capture d\'écran active pour calculer le meilleur coup.</string>
+    <string name="helps">Aides par jeu</string>
+    <string name="settings">Réglages</string>
+    <string name="golf_strength">Force du golf</string>
+    <string name="golf_less">Un peu moins fort</string>
+    <string name="golf_more">Un peu plus fort</string>
+    <string name="words_language">Langue des mots</string>
+    <string name="words_auto">Auto</string>
+    <string name="show_detection">Montrer ce qui est détecté</string>
+    <string name="next_word">Mot suivant</string>
+    <string name="recompute">Recalculer</string>
+    <string name="close">Fermer</string>
+    <string name="panel_playing">En cours\u00A0: %s</string>
+    <string name="panel_waiting">J\'attends ton tour</string>
 </resources>

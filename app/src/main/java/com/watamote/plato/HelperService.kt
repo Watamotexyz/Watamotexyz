@@ -80,7 +80,8 @@ class HelperService : Service() {
             onTap = { worker.post { watcher.onBubbleTap() } },
             onLongPress = { worker.post { watcher.onBubbleLongPress() } },
             onScreenTap = { x, y -> worker.post { watcher.onScreenTap(x, y) } },
-            onMenu = { isOpen -> worker.post { watcher.onMenu(isOpen) } },
+            onPanel = { isOpen -> worker.post { watcher.onPanel(isOpen) } },
+            onAction = { action -> if (action == PanelView.Action.STOP) stopSelf() else worker.post { watcher.onAction(action) } },
             onButtonMoved = { area -> worker.post { watcher.onButtonMoved(area) } }
         )
         watcher.start()

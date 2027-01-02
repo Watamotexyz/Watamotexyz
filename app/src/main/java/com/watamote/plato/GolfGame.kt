@@ -37,6 +37,8 @@ import kotlin.math.sin
  * strong the next ones have to be.
  */
 class GolfGame(host: Host) : Game(host) {
+    override val kind = GameKind.GOLF
+
     private class Advice(val scene: Scene, val plan: Plan, val percent: Float) {
         val angle = plan.shot.let { (a, b) -> atan2(b.y - a.y, b.x - a.x) }
     }
@@ -368,16 +370,6 @@ class GolfGame(host: Host) : Game(host) {
         Log.d(TAG, "measured: $lastMeasure, " + told.joinToString { "${it.ground} ${it.law} rebound ${it.rebound}" } + ", belt $belt")
     }
 
-    override fun choices(): List<MenuView.Item> {
-        val now = host.options.golfCorrection
-        fun choice(label: String, change: Int) = MenuView.Item(label) {
-            host.options.golfCorrection = now + change
-            host.recompute()
-        }
-        val setting = if (now == 0) "" else " (réglé à ${if (now > 0) "+" else "−"}${abs(now)} %)"
-        return listOf(choice("Force : un peu plus$setting", CORRECTION), choice("Force : un peu moins", -CORRECTION))
-    }
-
     /** Since the ball was last seen lying still. */
     private fun seconds(nanos: Long) = (nanos - timeOrigin) / 1e9f
 
@@ -513,7 +505,6 @@ class GolfGame(host: Host) : Game(host) {
         /** How far the ball can roll after it was last seen. */
         const val NEAR = 25f
         /** In percent of the strength advised. */
-        const val CORRECTION = 4
         /** For each [Ground]. */
         val DOTS = intArrayOf(
             Color.rgb(0, 110, 255), Color.rgb(0, 60, 0), Color.rgb(230, 0, 110), Color.rgb(200, 100, 0), Color.TRANSPARENT

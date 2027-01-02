@@ -14,6 +14,8 @@ import com.watamote.plato.core.Frame
 
 /** Dots and boxes, "petits carrés": whoever closes a box gets it and plays again. */
 class BoxGame(host: Host) : Game(host) {
+    override val kind = GameKind.BOXES
+
     private val presence = Presence()
     /** For the size of the board that is played the most often, until another one comes. */
     private var brain = BoxBrain(BoxLayout(5, 5), host::later)

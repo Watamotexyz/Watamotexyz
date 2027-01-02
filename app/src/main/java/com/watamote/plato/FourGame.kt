@@ -13,6 +13,8 @@ import com.watamote.plato.core.Outlook
 
 /** "Puissance 4". */
 class FourGame(host: Host) : Game(host) {
+    override val kind = GameKind.FOUR
+
     private val brain = FourBrain(host::later)
     private val presence = Presence()
     private var grid: FourGrid? = null

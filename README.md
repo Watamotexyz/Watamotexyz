@@ -33,7 +33,7 @@ peut éviter la défaite.
 - lit la force que Plato écrit derrière la balle, et filme chaque coup pour mesurer comment la
   balle ralentit sur chaque sol, et à quelle vitesse elle passe par-dessus le trou : la force
   conseillée se corrige dès le premier coup ;
-- le menu du bouton rond permet aussi de régler la force « un peu plus » ou « un peu moins ».
+- le menu du portail permet aussi de régler la force « un peu plus » ou « un peu moins ».
 
 Ce qui reste une supposition : la sortie d'un portail, la vitesse des tapis fléchés et la force du
 tout premier coup sur un type de sol.
@@ -54,8 +54,7 @@ victoire au plus riche quand les tours sont finis. Les loyers lus à l'écran re
   partie : mots anglais si l'écran est en anglais, français s'il est en français ;
 - montre le chemin à tracer : départ en vert, flèches et numéros, du mot qui rapporte le plus pour
   le temps qu'il prend jusqu'aux plus petits ;
-- passe au mot suivant dès que le doigt a fini le mot ; toucher le bouton rond saute un mot, un
-  appui long ouvre le menu (langue forcée...).
+- passe au mot suivant dès que le doigt a fini le mot ; un appui long sur le portail saute un mot.
 
 Plato ne dit pas quel dictionnaire il utilise : un mot conseillé peut être refusé, surtout ceux
 marqués « mot rare », que toutes les listes n'ont pas. Listes utilisées : ENABLE (domaine public) et
@@ -68,9 +67,10 @@ Letterpress (CC0) pour l'anglais, Letterpress (CC0) et
 3. Appuyer sur Démarrer et accepter la capture d'écran : Plato s'ouvre tout seul.
 4. Lancer une partie, l'aide apparaît à ton tour.
 
-Bouton rond : gris = pas ton tour, orange = calcul en cours, vert = à toi de jouer. Le toucher
-ouvre un menu (force du golf, recalculer, voir ce qui est détecté) ; on peut aussi
-le déplacer.
+L'appli elle-même ne sert qu'à ça : tout le reste est dans le portail, le bouton rond posé
+par-dessus le jeu. Gris = pas ton tour, orange = calcul en cours, vert = à toi de jouer. Le toucher
+ouvre le menu : un interrupteur par jeu pour activer ou couper son aide, la force du golf, la langue
+des mots, recalculer, arrêter. On peut aussi le déplacer.
 
 ## Code
 - `core/` : Kotlin pur, sans Android, testable sur de vraies captures.
@@ -82,11 +82,12 @@ le déplacer.
   - `BankrollDetector`, `NumberReader`, `BankrollSolver`, `BankrollAdviser` : Bankroll
   - `WordDetector`, `WordDictionary`, `WordSolver` : boîte à mots
   - `Brains`, `Budget` : calcul sur tous les cœurs du téléphone, en temps limité
-- `app/` : capture d'écran (`ScreenCapture`), affichage (`Overlay`, `OverlayView`), suivi de la
-  partie (`Watcher`), un fichier par jeu (`FourGame`, `BoxGame`, `GolfGame`, `BankrollGame`, `WordGame`),
-  service (`HelperService`).
+- `app/` : capture d'écran (`ScreenCapture`), affichage (`Overlay`, `OverlayView`), portail et menu
+  (`BubbleView`, `PanelView`), suivi de la partie (`Watcher`), un fichier par jeu (`FourGame`,
+  `BoxGame`, `GolfGame`, `BankrollGame`, `WordGame`), service (`HelperService`).
 - `tools/four_book.py` : fabrique la table d'ouvertures `four_book.bin`.
 - `tools/word_lists.py` : fabrique les dictionnaires `words_en.bin` et `words_fr.bin`.
+- `tools/portal.py` : dessine le portail, le ciel étoilé et l'icône.
 
 ```bash
 ./gradlew :core:test            # tests

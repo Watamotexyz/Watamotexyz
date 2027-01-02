@@ -7,6 +7,11 @@ import com.watamote.plato.core.WordLanguage
 class Options(context: Context) {
     private val saved = context.getSharedPreferences("options", Context.MODE_PRIVATE)
 
+    /** Whether the user wants help with this game. */
+    fun isOn(game: GameKind) = saved.getBoolean("help_${game.name}", true)
+
+    fun setOn(game: GameKind, isOn: Boolean) = saved.edit().putBoolean("help_${game.name}", isOn).apply()
+
     /** What the user adds to every strength advised in mini golf, in percent of it. */
     var golfCorrection: Int
         get() = saved.getInt("golf_correction", 0)

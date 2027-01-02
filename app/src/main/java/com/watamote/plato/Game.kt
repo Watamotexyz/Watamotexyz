@@ -73,6 +73,8 @@ abstract class Game(protected val host: Host) {
         READY
     }
 
+    abstract val kind: GameKind
+
     /** At least that many milliseconds between two calls to [follow]. */
     open val pace = 90L
 
@@ -99,10 +101,7 @@ abstract class Game(protected val host: Host) {
 
     open fun onPointed(at: Pt) = Unit
 
-    /** What only this game adds to the menu of the round button. Main thread. */
-    open fun choices(): List<MenuView.Item> = emptyList()
-
-    /** Whether a tap on our button asks for another advice instead of the menu. */
+    /** Whether there is another advice than the one on screen: a long press on our button asks for it. */
     open val canSkip get() = false
 
     open fun skip() = Unit

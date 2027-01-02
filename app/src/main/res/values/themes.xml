@@ -1,8 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.PlatoHelper" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">#4CAF50</item>
-        <item name="colorOnPrimary">#FFFFFF</item>
-        <item name="android:statusBarColor">#1B5E20</item>
+    <!-- A green portal in space, always dark. Also for the windows above the game. -->
+    <style name="Theme.PlatoHelper" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/portal</item>
+        <item name="colorOnPrimary">#10240B</item>
+        <item name="colorSecondaryContainer">#2E5B2A</item>
+        <item name="colorOnSecondaryContainer">#DDFBA0</item>
+        <item name="colorSurface">@color/space</item>
+        <item name="colorOnSurface">@color/text</item>
+        <item name="colorOnSurfaceVariant">@color/text_soft</item>
+        <item name="colorSurfaceContainerHighest">#26304F</item>
+        <item name="colorOutline">#6E7BA3</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:windowBackground">@drawable/sky</item>
+        <item name="android:statusBarColor">@color/space</item>
+        <item name="android:navigationBarColor">@color/space</item>
+    </style>
+
+    <style name="Label">
+        <item name="android:textSize">12sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:letterSpacing">0.12</item>
+        <item name="android:textColor">@color/ice</item>
+    </style>
+
+    <style name="Choice" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">44dp</item>
+        <item name="android:minWidth">44dp</item>
+        <item name="android:paddingLeft">10dp</item>
+        <item name="android:paddingRight">10dp</item>
     </style>
 </resources>

@@ -14,6 +14,7 @@ import android.provider.Settings
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.core.view.isVisible
 import com.watamote.plato.HelperService
 import com.watamote.plato.R
 import com.watamote.plato.databinding.ActivityMainBinding
@@ -53,21 +54,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshButtons() {
-        binding.btnOverlay.isEnabled = !Settings.canDrawOverlays(this)
-        binding.btnOverlay.text = if (Settings.canDrawOverlays(this)) {
-            "Overlay: autorisé"
-        } else {
-            getString(R.string.permission_overlay)
-        }
-
-        val notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ActivityCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
-                PackageManager.PERMISSION_GRANTED
-        } else true
-        binding.btnNotif.isEnabled = !notifGranted
-        binding.btnNotif.text = if (notifGranted) "Notifications: autorisées" else getString(
-            R.string.permission_notif
-        )
+        binding.btnOverlay.isVisible = !Settings.canDrawOverlays(this)
+        binding.btnNotif.isVisible = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ActivityCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
     }
 
     private fun platoIntent() = packageManager.getLaunchIntentForPackage("com.plato.android")
@@ -79,6 +68,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateStatus(running: Boolean) {
         binding.btnStart.setText(if (running) R.string.open_plato else R.string.start)
         binding.btnStart.isEnabled = !running || platoIntent() != null
+        binding.btnStop.isVisible = running
         binding.status.text = if (running) {
             getString(R.string.status_running)
         } else {

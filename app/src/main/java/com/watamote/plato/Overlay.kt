@@ -6,7 +6,6 @@ import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.hardware.input.InputManager
 import android.os.Build
-import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Choreographer
 import android.view.Gravity
@@ -14,7 +13,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 
-/** The windows above the game: a click-through drawing layer, the button and its menu. Main thread only. */
+/** The windows above the game: a click-through drawing layer, the button and its panel. Main thread only. */
 @SuppressLint("ClickableViewAccessibility")
 class Overlay(
     private val context: Context,
@@ -23,8 +22,10 @@ class Overlay(
     onTap: () -> Unit,
     onLongPress: () -> Unit,
     onScreenTap: (x: Float, y: Float) -> Unit,
-    /** The menu was opened or closed. */
-    private val onMenu: (isOpen: Boolean) -> Unit,
+    /** The panel was opened or closed. */
+    private val onPanel: (isOpen: Boolean) -> Unit,
+    /** What the user chose there. */
+    private val onAction: (PanelView.Action) -> Unit,
     /** Where the button is on the screen, now and every time it is moved. */
     private val onButtonMoved: (RectF) -> Unit
 ) {
@@ -46,8 +47,7 @@ class Overlay(
         bubbleParams.y += dy.toInt()
         moveBubble()
     }
-    private var menu: MenuView? = null
-    private var menuClosedAt = 0L
+    private var panel: PanelView? = null
 
     init {
         view.setOnTouchListener { _, event ->
@@ -76,7 +76,7 @@ class Overlay(
     }
 
     fun setBubbleVisible(visible: Boolean) {
-        closeMenu()
+        closePanel()
         bubble.visibility = if (visible) View.VISIBLE else View.INVISIBLE
     }
 
@@ -84,31 +84,19 @@ class Overlay(
         bubble.state = state
     }
 
-    fun showMenu(items: List<MenuView.Item>) {
-        // Touching the button closes an open menu: do not open it again right away.
-        if (menu != null || SystemClock.uptimeMillis() - menuClosedAt < 400) return closeMenu()
-        val opened = MenuView(context, items, ::closeMenu)
-        opened.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
-        val gap = dp(8)
-        val above = bubbleParams.y - gap - opened.measuredHeight
-        windows.addView(opened, params(
-            WindowManager.LayoutParams.WRAP_CONTENT, BASE_FLAGS or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-        ).apply {
-            x = (bubbleParams.x + bubbleParams.width - opened.measuredWidth)
-                .coerceIn(0, maxOf(0, screenWidth - opened.measuredWidth))
-            y = if (above >= 0) above else bubbleParams.y + bubbleParams.height + gap
-        })
-        menu = opened
-        onMenu(true)
+    fun showPanel(state: PanelView.State) {
+        if (panel != null) return
+        val opened = PanelView(context, state, onAction, ::closePanel)
+        windows.addView(opened, params(WindowManager.LayoutParams.MATCH_PARENT, BASE_FLAGS))
+        panel = opened
+        onPanel(true)
     }
 
-    private fun closeMenu() {
-        menu?.let {
-            windows.removeView(it)
-            menuClosedAt = SystemClock.uptimeMillis()
-            onMenu(false)
-        }
-        menu = null
+    private fun closePanel() {
+        val closed = panel ?: return
+        panel = null
+        windows.removeView(closed)
+        onPanel(false)
     }
 
     private fun buttonArea() = with(bubbleParams) {
@@ -116,7 +104,7 @@ class Overlay(
     }
 
     fun remove() {
-        closeMenu()
+        closePanel()
         windows.removeView(view)
         windows.removeView(bubble)
     }
