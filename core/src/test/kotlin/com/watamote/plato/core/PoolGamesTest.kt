@@ -9,14 +9,14 @@ import kotlin.math.sqrt
 
 /** Whole games between the advice and a player who always takes the easiest shot. Both hands shake as much. */
 class PoolGamesTest {
-    private val games = System.getProperty("plato.pool.games").orEmpty().toIntOrNull() ?: 6
     private val shake = (System.getProperty("plato.pool.shake").orEmpty().toFloatOrNull() ?: 0.3f) * PI.toFloat() / 180
 
     @Test
-    fun winsEightBall() = play(PoolMode.EIGHT, 0.5f)
+    fun winsEightBall() = play(PoolMode.EIGHT, 8)
 
+    // One lucky shot can end it: it takes more games to tell who is better.
     @Test
-    fun winsNineBall() = play(PoolMode.NINE, 0.5f)
+    fun winsNineBall() = play(PoolMode.NINE, 24)
 
     /** Long enough for the advice not to depend on what else the computer does. */
     private val millis = (System.getProperty("plato.pool.millis").orEmpty().toLongOrNull() ?: 2000)
@@ -24,7 +24,8 @@ class PoolGamesTest {
     private var learner = PoolLearner()
     private val stats = java.util.TreeMap<String, FloatArray>()
 
-    private fun play(mode: PoolMode, least: Float) {
+    private fun play(mode: PoolMode, usual: Int) {
+        val games = System.getProperty("plato.pool.games").orEmpty().toIntOrNull() ?: usual
         val start = System.nanoTime()
         var won = 0
         val shots = IntArray(2)
@@ -48,7 +49,7 @@ class PoolGamesTest {
         }
         println("$mode: $won of $games won in ${(System.nanoTime() - start) / 1e9} s; pockets ${pots[0]} of ${shots[0]} against ${pots[1]} of ${shots[1]}, fouls ${fouls[0]} and ${fouls[1]}, ${spent / 1e6 / shots[0]} ms for each advice")
         if (System.getProperty("plato.show") != null) for ((k, s) in stats) println("  $k: ${s[0].toInt()} times, told %.2f, was %.2f".format(s[1] / s[0], s[2] / s[0]))
-        assertTrue(won >= least * games)
+        assertTrue(won > games / 2)
     }
 
     /** @return the winner: 0 for the advice */

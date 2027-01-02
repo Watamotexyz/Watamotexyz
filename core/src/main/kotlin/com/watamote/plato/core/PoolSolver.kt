@@ -74,6 +74,9 @@ class PoolSolver(private val physics: PoolPhysics, private val doubt: Float = 1f
         @Volatile var value = -1f
         @Volatile var success = chance
 
+        /** The same shot when it was looked at less far ahead. */
+        var before: Try? = null
+
         fun again() = Try(balls, angle, half, power, chance, target, pocket, run)
     }
 
@@ -298,7 +301,7 @@ class PoolSolver(private val physics: PoolPhysics, private val doubt: Float = 1f
         for (depth in 1..2) {
             if (budget.isOver || rules.mode == PoolMode.TRICK) break
             kept = kept.take(if (depth == 1) 16 else 6)
-            val deeper = kept.map { it.again() }
+            val deeper = kept.map { t -> t.again().also { it.before = t } }
             if (!evaluate(deeper, rules, false, depth, budget)) break
             kept = deeper.sortedByDescending { it.value }
         }
@@ -350,14 +353,17 @@ class PoolSolver(private val physics: PoolPhysics, private val doubt: Float = 1f
         var pots = 0
         val spread = hypot(hand, SEEN / t.run)
         for (i in SHAKES.indices) {
-            val power = (t.power * (1 + 0.05f * SHAKES[(i * 4 + 2) % SHAKES.size])).coerceAtMost(1f)
-            val shot = desk.simulator.play(t.balls, t.angle + spread * SHAKES[i], power, worlds[i % worlds.size], out)
+            // Mixed in another way each time that a shot is looked at, or the luckiest ones would seem to be the best.
+            val power = (t.power * (1 + 0.05f * SHAKES[(i * 4 + 2 + 3 * depth) % SHAKES.size])).coerceAtMost(1f)
+            val shot = desk.simulator.play(t.balls, t.angle + spread * SHAKES[i], power, worlds[(i + 2 * depth) % worlds.size], out)
             if (shot.isPotted(t.target)) pots++
             sum += after(shot, present, rules, breaking, depth, desk)
         }
-        t.success = pots.toFloat() / SHAKES.size
-        t.value = sum / SHAKES.size
+        t.success = mean(t.before?.success, pots.toFloat() / SHAKES.size, depth)
+        t.value = mean(t.before?.value, sum / SHAKES.size, depth)
     }
+
+    private fun mean(before: Float?, now: Float, times: Int) = if (before == null) now else (before * times + now) / (times + 1)
 
     // --- Shots that are not simple ---
 
@@ -380,7 +386,9 @@ class PoolSolver(private val physics: PoolPhysics, private val doubt: Float = 1f
         }.toList().filterNotNull()
         val pots = found.filter { it.target > 0 }.sortedByDescending { it.value }.take(40)
         // Just around each of them, there may be a better direction.
+        val desk = desks.get()
         val around = pots.take(12).flatMap { t -> listOf(-0.0015f, 0.0015f).map { Try(balls, t.angle + it, 0f, t.power, 0f, t.target, t.pocket) } }
+            .filter { desk.simulator.play(balls, it.angle, it.power, physics, desk.shots[4]).run { isPotted(it.target) && pocket[it.target] == it.pocket } }
         val safe = if (rules.mode == PoolMode.TRICK) emptyList() else found.filter { it.target == 0 }.sortedByDescending { it.value }.take(40)
         return pots + around + safe
     }

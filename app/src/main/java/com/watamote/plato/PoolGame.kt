@@ -84,6 +84,7 @@ class PoolGame(host: Host) : Game(host) {
     private var aim: PoolAim? = null
     private var aimedAt = 0L
     private var sawCue = false
+    private var cueLost = 0
     private val pulls = ArrayDeque<Pull>()
     private var readyAt = 0L
     private var barLost = 0
@@ -203,6 +204,7 @@ class PoolGame(host: Host) : Game(host) {
         aim = found.scene.aim
         aimedAt = SystemClock.uptimeMillis()
         sawCue = false
+        cueLost = 0
         pulls.clear()
         readyAt = 0
         barLost = 0
@@ -237,7 +239,13 @@ class PoolGame(host: Host) : Game(host) {
         // The bar goes away with the cue stick, and the cue ball leaves. Our button may be over one of them.
         val isThere = PoolDetector.isCueAt(image, inside, balls.x[0], balls.y[0])
         if (isThere) sawCue = true
-        if (sawCue && !isThere && (barLost > 0 || strongest(now) > 0.02f) || barLost >= 4) return start(a, now)
+        cueLost = if (sawCue && !isThere) cueLost + 1 else 0
+        if (cueLost > 0 && (barLost > 0 || pulled(now) > 0) || barLost >= 4) return start(a, now)
+        if (cueLost >= 8) {
+            // Ball in hand: the player puts it somewhere else.
+            advice = null
+            return host.reset()
+        }
         if (line != null) {
             aim = line
             aimedAt = now
@@ -245,11 +253,16 @@ class PoolGame(host: Host) : Game(host) {
         if (now - drawnAt >= REDRAW_MS && words(a) != drawn) draw(a)
     }
 
-    /** The stick goes back to its place when it is released: what counts is just before. */
-    private fun strongest(now: Long) = pulls.filter { now - it.time < RELEASE_MS }.maxOfOrNull { it.power } ?: 0f
+    /** How strong the shot is that was just released, or 0: the stick goes back to its place at once, what counts is just before. */
+    private fun pulled(now: Long): Float {
+        val last = pulls.filter { now - it.time < RELEASE_MS }.dropLastWhile { it.power < 0.02f }
+        var i = last.lastIndex
+        while (i > 0 && last[i - 1].power > last[i].power + 0.04f) i--
+        return last.getOrNull(i)?.power ?: 0f
+    }
 
     private fun start(a: Advice, now: Long) {
-        val power = strongest(now).takeIf { it > 0.02f }
+        val power = pulled(now).takeIf { it > 0 }
         Log.d(TAG, "pool: played at ${aim?.angle}, power $power, advised ${a.shot.angle} and ${a.shot.power}")
         drawn = null
         host.ui {
@@ -474,7 +487,7 @@ class PoolGame(host: Host) : Game(host) {
         /** Without the white line for that long, it is turned off. */
         const val NO_LINE_MS = 1000L
         const val REDRAW_MS = 70L
-        const val RELEASE_MS = 300L
+        const val RELEASE_MS = 400L
         const val PUT_MS = 350L
         const val SHORTEST_MS = 900L
         const val STOPPED_MS = 500L

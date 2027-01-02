@@ -51,7 +51,7 @@ class PoolSolverTest {
     fun touchesTheRightBallFirst() {
         val random = Random(5)
         val rules = listOf(solids, solids.swapped(), PoolRules(PoolMode.EIGHT), PoolRules(PoolMode.NINE))
-        for (i in 0 until 24) {
+        for (i in 0 until 60) {
             val rule = rules[i % rules.size]
             val table = PoolBalls()
             for (b in if (rule.mode == PoolMode.NINE) 0..9 else 0..15) while (b !in table) {
