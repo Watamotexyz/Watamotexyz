@@ -11,5 +11,6 @@ enum class GameKind(val title: String, @DrawableRes val icon: Int) {
     BANKROLL("Bankroll", R.drawable.game_bankroll),
     OCHO("Ocho", R.drawable.game_ocho),
     DOMINO("Dominos", R.drawable.game_domino),
-    CHESS("Échecs", R.drawable.game_chess)
+    CHESS("Échecs", R.drawable.game_chess),
+    POOL("Billard", R.drawable.game_pool)
 }

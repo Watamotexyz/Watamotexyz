@@ -109,6 +109,24 @@ Avec d'autres pièces que celles d'origine, l'appli apprend leur dessin au débu
 donc qu'elle la voie commencer. Ce qui reste une supposition : la fenêtre de choix de la promotion, le
 roque en touchant le roi puis sa case d'arrivée, et la couleur d'un roi en échec.
 
+### Billard (pool)
+- lit la table au dixième de pixel, les 16 billes et leur numéro, la ligne blanche du jeu et la barre
+  de puissance ;
+- joue chaque coup possible dans sa tête, avec les erreurs d'une main normale, puis les deux coups
+  suivants : elle choisit la bille, la poche, la force et la place où la blanche doit s'arrêter ;
+- sans coup direct : par la bande, avec une autre bille, ou une défense qui ne laisse rien à l'autre ;
+- montre où passer entre deux traits fins, la bille visée, sa poche, et des flèches à côté de la
+  barre de puissance ; le texte corrige pendant que tu vises (« un peu plus à gauche ») et passe au
+  vert quand c'est bon ;
+- après une faute de l'autre, montre où poser la blanche ;
+- regarde où les billes s'arrêtent après chaque coup et apprend comment elles roulent ;
+- retient qui a les pleines et les rayées ; si elle se trompe, « Choisir mes billes » dans le menu.
+
+Garde la ligne de visée allumée (icône œil). Reconnus : 8-ball et 9-ball. Ce qui reste une
+supposition : la vitesse des billes et les rebonds au tout premier coup, et ce que Plato affiche une
+fois les billes attribuées. L'effet sur la blanche n'est pas conseillé, et les coups spéciaux et le
+jeu à trois ne sont pas reconnus tout seuls.
+
 ## Utilisation
 1. Installer l'APK (autoriser les sources inconnues).
 2. Ouvrir Plato Helper, accorder l'affichage par-dessus les autres applis et les notifications.
@@ -133,11 +151,13 @@ des mots, recalculer, arrêter. On peut aussi le déplacer.
   - `DominoDetector`, `DominoTracker`, `DominoSolver` : dominos
   - `ChessDetector`, `ChessTracker`, `ChessBrain`, `ChessEngine` (dialogue avec Stockfish), `Chess`
     (règles), `ChessSearch` (joueur de secours) : échecs
+  - `PoolDetector`, `PoolNumbers`, `PoolTable`, `PoolRules`, `PoolReferee`, `PoolSolver`,
+    `PoolLearner` : billard
   - `Brains`, `Budget` : calcul sur tous les cœurs du téléphone, en temps limité
 - `app/` : capture d'écran (`ScreenCapture`), affichage (`Overlay`, `OverlayView`), portail et menu
   (`BubbleView`, `PanelView`), suivi de la partie (`Watcher`), un fichier par jeu (`FourGame`,
   `BoxGame`, `GolfGame`, `BankrollGame`, `WordGame`, `OchoGame`,
-  `DominoGame`, `ChessGame`), service (`HelperService`).
+  `DominoGame`, `ChessGame`, `PoolGame`), service (`HelperService`).
 - `tools/four_book.py` : fabrique la table d'ouvertures `four_book.bin`.
 - `tools/word_lists.py` : fabrique les dictionnaires `words_en.bin` et `words_fr.bin`.
 - `tools/build_stockfish.sh` : compile Stockfish pour Android, et pour les tests (`host`).
@@ -153,6 +173,7 @@ des mots, recalculer, arrêter. On peut aussi le déplacer.
 ./gradlew :core:test -Pplato.ocho=ocho.png
 ./gradlew :core:test -Pplato.dominoes=dominos.png
 ./gradlew :core:test -Pplato.chess=echecs.png
+./gradlew :core:test -Pplato.pool=billard.png
 ```
 
 ## Licences

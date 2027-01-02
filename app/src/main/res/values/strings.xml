@@ -25,6 +25,7 @@
     <string name="length_long">Longs</string>
     <string name="show_detection">Montrer ce qui est détecté</string>
     <string name="next_word">Mot suivant</string>
+    <string name="choose_balls">Choisir mes billes</string>
     <string name="recompute">Recalculer</string>
     <string name="close">Fermer</string>
     <string name="panel_playing">En cours\u00A0: %s</string>
