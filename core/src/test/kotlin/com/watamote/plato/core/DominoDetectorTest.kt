@@ -98,13 +98,17 @@ class DominoDetectorTest {
         }
     }
 
-    /** The advice shows a place on the board, next to the right tile, and never over the others. */
+    /** The advice shows a place on the board or just at its edge, next to the right tile, and never over the others. */
     private fun checkPlace(name: String, s: DominoSight, tile: Int, end: Int, state: DominoState, spinner: Int?) {
         // The same end is not always the same one here.
         val value = state.chain.at(end, state.isFives)
         if (value == DominoChain.NONE || value != Domino.low(tile) && value != Domino.high(tile)) return
         val a = s.line.place(tile, end, spinner, s.board)
-        val all = Area((52 * s.board.unit).toInt(), s.board.top.toInt(), (669 * s.board.unit).toInt(), s.board.bottom.toInt())
+        // A double across the end of a line that follows the edge sticks out by half a tile, and no more.
+        val over = (s.line.tiles.firstOrNull()?.thickness ?: 0f) / 2 + 1
+        val all = Area(
+            (52 * s.board.unit - over).toInt(), (s.board.top - over).toInt(), (669 * s.board.unit + over).toInt(), (s.board.bottom + over).toInt()
+        )
         assertTrue(name, a.left >= all.left && a.right <= all.right && a.top >= all.top && a.bottom <= all.bottom)
         val isTile = maxOf(a.width, a.height) > 1.8f * minOf(a.width, a.height)
         val under = s.line.tiles.filter { it.area.left < a.right && it.area.right > a.left && it.area.top < a.bottom && it.area.bottom > a.top }

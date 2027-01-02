@@ -85,7 +85,7 @@ class DominoLine(
         val middle = (DominoBoard.LEFT + DominoBoard.RIGHT) / 2 * board.unit
         val e = end(end, spinner) ?: return area(middle, (board.top + board.bottom) / 2, if (isDouble) 0 else 1)
         val depth = if (isDouble) size else LENGTH * size
-        // The game moves the whole line a bit when a tile is almost outside.
+        // A double across the end of a line that follows the edge sticks out by half a tile.
         val over = size / 2
         fun isFree(a: Area) = a.left > DominoBoard.LEFT * board.unit - over && a.right < DominoBoard.RIGHT * board.unit + over &&
             a.top > board.top + DominoBoard.BAR * board.unit - over && a.bottom < board.bottom - DominoBoard.BAR * board.unit + over &&
