@@ -49,6 +49,21 @@ Règles tirées des pages officielles de Plato. Ce qui reste une supposition : l
 on a toute la couleur, les loyers des propriétés publiques, les montants des cartes « ? » et la
 victoire au plus riche quand les tours sont finis. Les loyers lus à l'écran remplacent les supposés.
 
+### Dominos
+- lit ta main, la ligne, les points, la pioche et le nombre de pièces de l'adversaire ;
+- montre la pièce à poser (cadre vert) et où (cadre bleu), avec les chances de gagner la partie, ou
+  dit de piocher quand rien ne va ;
+- retient ce que l'adversaire n'avait pas quand il a pioché ou passé, puis imagine des milliers de
+  mains possibles ; quand la pioche est vide, toutes les pièces sont connues et elle calcule la
+  manche jusqu'au bout ;
+- joue les trois modes : Pioche, Bloqué et Tous les cinq. L'écran ne dit pas lequel c'est : Bloqué
+  se voit à la pioche vide, Tous les cinq aux points marqués en cours de manche ou aux pièces posées
+  sur les côtés du premier double. D'ici là elle suppose que c'est comme à la partie d'avant.
+
+Ce qui reste une supposition : dans Tous les cinq, les côtés du premier double ne s'ouvrent qu'une
+fois la ligne posée des deux côtés, et la fin de la manche ne rapporte rien ; dans les autres modes,
+une manche bloquée donne au plus léger les points de l'autre.
+
 ### Boîte à mots (Wordbox)
 - lit les lettres (grilles 4×4 et 5×5), la case bonus, la longueur minimale et la langue de la
   partie : mots anglais si l'écran est en anglais, français s'il est en français ;
@@ -80,11 +95,12 @@ des mots, recalculer, arrêter. On peut aussi le déplacer.
   - `FourDetector`, `FourSolver`, `FourProof`, `FourLookAhead`, `FourBook` : Puissance 4
   - `BoxDetector`, `BoxSolver` : petits carrés
   - `BankrollDetector`, `NumberReader`, `BankrollSolver`, `BankrollAdviser` : Bankroll
+  - `DominoDetector`, `DominoTracker`, `DominoSolver` : dominos
   - `WordDetector`, `WordDictionary`, `WordSolver` : boîte à mots
   - `Brains`, `Budget` : calcul sur tous les cœurs du téléphone, en temps limité
 - `app/` : capture d'écran (`ScreenCapture`), affichage (`Overlay`, `OverlayView`), portail et menu
   (`BubbleView`, `PanelView`), suivi de la partie (`Watcher`), un fichier par jeu (`FourGame`,
-  `BoxGame`, `GolfGame`, `BankrollGame`, `WordGame`), service (`HelperService`).
+  `BoxGame`, `GolfGame`, `BankrollGame`, `DominoGame`, `WordGame`), service (`HelperService`).
 - `tools/four_book.py` : fabrique la table d'ouvertures `four_book.bin`.
 - `tools/word_lists.py` : fabrique les dictionnaires `words_en.bin` et `words_fr.bin`.
 - `tools/portal.py` : dessine le portail, le ciel étoilé et l'icône.
@@ -96,4 +112,5 @@ des mots, recalculer, arrêter. On peut aussi le déplacer.
 ./gradlew :core:test -Pplato.replay=golf.png -Pplato.out=/tmp/sortie
 ./gradlew :core:test -Pplato.grids=puissance4.png,bankroll.png
 ./gradlew :core:test -Pplato.words=mots.png
+./gradlew :core:test -Pplato.dominoes=dominos.png
 ```

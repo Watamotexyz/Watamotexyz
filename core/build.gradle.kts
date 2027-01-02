@@ -29,5 +29,7 @@ tasks.test {
     providers.gradleProperty("plato.show").orNull?.let { systemProperty("plato.show", it) }
     // -Pplato.words=shot.png,... replays real screenshots of the word game.
     systemProperty("plato.words", providers.gradleProperty("plato.words").getOrElse(""))
+    // -Pplato.dominoes=shot.png,... replays real screenshots of dominoes.
+    systemProperty("plato.dominoes", providers.gradleProperty("plato.dominoes").getOrElse(""))
     testLogging { showStandardStreams = true }
 }

@@ -33,4 +33,9 @@ class Options(context: Context) {
     var bankrollPrices: String
         get() = saved.getString("bankroll_prices", null).orEmpty()
         set(value) = saved.edit().putString("bankroll_prices", value).apply()
+
+    /** Whether the last game of dominoes was "all fives": nothing on the screen tells. */
+    var dominoFives: Boolean
+        get() = saved.getBoolean("domino_fives", false)
+        set(value) = saved.edit().putBoolean("domino_fives", value).apply()
 }
