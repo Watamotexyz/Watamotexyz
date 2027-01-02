@@ -1,16 +1,22 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
 }
 
 java {
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
 }
 
 kotlin {
-    compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+    compilerOptions { jvmTarget.set(JvmTarget.JVM_1_8) }
+}
+
+// Android 8 only has what Java 8 had: anything newer must not compile, it would crash on older phones.
+tasks.named<KotlinCompile>("compileKotlin") {
+    compilerOptions { freeCompilerArgs.add("-Xjdk-release=1.8") }
 }
 
 dependencies {

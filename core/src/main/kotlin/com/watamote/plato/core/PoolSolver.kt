@@ -374,16 +374,20 @@ class PoolSolver(private val physics: PoolPhysics, private val doubt: Float = 1f
         val targets = rules.targets(present)
         val ways = (0 until DIRECTIONS).map { it * 2 * PI.toFloat() / DIRECTIONS }.filter { way -> straightAhead(balls, way).let { it == 0 || targets shr it and 1 != 0 } }
         // In any order: without enough time for all of them, no side of the table is left out.
-        val found = (0 until ways.size * SCANNED.size).shuffled(Random(1)).parallelStream().map { i ->
-            if (budget.isOver) return@map null
+        val order = (0 until ways.size * SCANNED.size).shuffled(Random(1))
+        val all = arrayOfNulls<Try>(order.size)
+        IntStream.range(0, order.size).parallel().forEach { k ->
+            if (budget.isOver) return@forEach
+            val i = order[k]
             val desk = desks.get()
             val angle = ways[i / SCANNED.size]
             val power = SCANNED[i % SCANNED.size]
             val shot = desk.simulator.play(balls, angle, power, physics, desk.shots[4])
             val target = (0 until shot.pots).map { shot.potted[it] }.firstOrNull { wanted shr it and 1 != 0 } ?: 0
             val pocket = shot.pocket[target]
-            Try(balls, angle, 0f, power, 0f, target, pocket).apply { value = after(shot, present, rules, false, 0, desk) }
-        }.toList().filterNotNull()
+            all[k] = Try(balls, angle, 0f, power, 0f, target, pocket).apply { value = after(shot, present, rules, false, 0, desk) }
+        }
+        val found = all.filterNotNull()
         val pots = found.filter { it.target > 0 }.sortedByDescending { it.value }.take(40)
         // Just around each of them, there may be a better direction.
         val desk = desks.get()
