@@ -61,10 +61,10 @@ class PanelView(
         choose(views.lengths, mapOf(views.lengthAny.id to null, views.lengthShort.id to WordLength.SHORT, views.lengthMedium.id to WordLength.MEDIUM,
             views.lengthLong.id to WordLength.LONG), options.wordLength) { options.wordLength = it }
 
-        views.traces.isChecked = options.tracesWords
+        views.fingers.isChecked = options.helpsFingers
         showHand()
-        views.traces.setOnCheckedChangeListener { _, isOn ->
-            options.tracesWords = isOn
+        views.fingers.setOnCheckedChangeListener { _, isOn ->
+            options.helpsFingers = isOn
             showHand()
             onAction(Action.RECOMPUTE)
         }
@@ -85,9 +85,9 @@ class PanelView(
         views.stop.setOnClickListener { finish(Action.STOP) }
     }
 
-    /** What is missing to draw the words alone. */
+    /** What is missing to slide the finger for the user. */
     private fun showHand() = with(views.hand) {
-        visibility = if (options.tracesWords) View.VISIBLE else View.GONE
+        visibility = if (options.helpsFingers) View.VISIBLE else View.GONE
         val state = Hand.state(context)
         setText(when (state) {
             Hand.State.MISSING -> R.string.hand_missing

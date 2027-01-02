@@ -6,9 +6,9 @@ import android.util.Log
 import kotlin.math.hypot
 
 /**
- * Draws words in place of the player. Nobody knows beforehand which way of touching the game takes: it tries
- * them one after the other, looks at whether the letters light up, and keeps the one that works. Then it
- * goes faster and faster, as long as all the letters come.
+ * Slides the finger over a word in place of a player whose fingers cannot do it, each time that they ask.
+ * Nobody knows beforehand which way of touching the game takes: it tries them one after the other, looks at
+ * whether the letters light up, and keeps the one that works.
  */
 class Tracer(private val host: Host) {
     /** From the fastest to the slowest. @param millis for one letter, to begin with */
@@ -61,18 +61,18 @@ class Tracer(private val host: Host) {
         private set
 
     /** Turned on by the user, and possible. */
-    val isOn get() = host.options.tracesWords && !gaveUp && Hand.isReady(host.context)
+    val isOn get() = host.options.helpsFingers && !gaveUp && Hand.isReady(host.context)
     val isBusy get() = sentAt != 0L
 
     /** What to tell about it under the word, or null. */
     val news: String?
         get() = when {
-            !host.options.tracesWords -> null
-            isAsleep -> "Plato Auto ne répond pas :\néteins puis rallume son autorisation"
+            !host.options.helpsFingers -> null
+            Hand.state(host.context) == Hand.State.MISSING -> "Installe Plato Geste pour que je trace"
+            Hand.state(host.context) == Hand.State.NOT_ALLOWED -> "Autorise Plato Geste pour que je trace"
+            isAsleep -> "Plato Geste ne répond pas :\néteins puis rallume son autorisation"
             gaveUp -> (if (hasReacted) "Il manque toujours des lettres" else "${Way.entries.size} façons : Plato ne réagit pas") + "\n$count"
-            Hand.state(host.context) == Hand.State.MISSING -> "Installe Plato Auto pour que je trace"
-            Hand.state(host.context) == Hand.State.NOT_ALLOWED -> "Autorise Plato Auto pour que je trace"
-            isKnown -> "Je trace tout seul"
+            isKnown -> null
             else -> "Essai ${way.ordinal + 1} sur ${Way.entries.size} : ${way.title}"
         }
 
@@ -86,7 +86,8 @@ class Tracer(private val host: Host) {
         tries = 0
         fewest = Int.MAX_VALUE
         nextAt = SystemClock.uptimeMillis() + FIRST_MS
-        if (!again) return
+        // What was found does not hold any more once it was turned off and on, here or in the settings of the phone.
+        if (!again && !(gaveUp && (!host.options.helpsFingers || !Hand.isReady(host.context)))) return
         gaveUp = false
         isAsleep = false
         undone = 0
@@ -143,7 +144,7 @@ class Tracer(private val host: Host) {
             return End.DONE
         }
         if (!reacts && answer != Hand.Answer.DONE && ++undone < UNDONE) {
-            // The finger of the player was there, or the phone had put Plato Auto to sleep.
+            // The finger of the player was there, or the phone had put Plato Geste to sleep.
             nextAt = time + UNDONE_MS
             return null
         }
@@ -236,7 +237,7 @@ class Tracer(private val host: Host) {
 
     private companion object {
         const val TAG = "PlatoHelper"
-        val NAMES = listOf("gestes faits", "annulés", "refusés", "sans réponse de Plato Auto")
+        val NAMES = listOf("gestes faits", "annulés", "refusés", "sans réponse de Plato Geste")
         const val UNDONE = 4
         const val UNDONE_MS = 600L
         const val SAMPLE_MS = 100L

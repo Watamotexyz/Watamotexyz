@@ -83,7 +83,8 @@ class HelperService : Service() {
             onScreenTap = { x, y -> worker.post { watcher.onScreenTap(x, y) } },
             onPanel = { isOpen -> worker.post { watcher.onPanel(isOpen) } },
             onAction = { action -> if (action == PanelView.Action.STOP) stopSelf() else worker.post { watcher.onAction(action) } },
-            onButtonMoved = { area -> worker.post { watcher.onButtonMoved(area) } }
+            onButtonMoved = { area -> worker.post { watcher.onButtonMoved(area) } },
+            onPadTap = { x, y -> worker.post { watcher.onPadTap(x, y) } }
         )
         watcher.start()
         this.watcher = watcher

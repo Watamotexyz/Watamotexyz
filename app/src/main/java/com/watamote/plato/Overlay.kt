@@ -29,7 +29,9 @@ class Overlay(
     /** What the user chose there. */
     private val onAction: (PanelView.Action) -> Unit,
     /** Where the button is on the screen, now and every time it is moved. */
-    private val onButtonMoved: (RectF) -> Unit
+    private val onButtonMoved: (RectF) -> Unit,
+    /** The user touched one of the [setPads]. */
+    onPadTap: (x: Float, y: Float) -> Unit
 ) {
     /** Free on every game: right side, between the board and the chat. */
     private val homeX = screenWidth - dp(60)
@@ -51,6 +53,11 @@ class Overlay(
         bubbleParams.y += dy.toInt()
         moveBubble()
     }
+    /** Under the button, which must stay within reach. */
+    private val pads = List(2) { TouchPad(context, onPadTap).apply { visibility = View.GONE } }
+    private val padParams = pads.map { params(1, BASE_FLAGS) }
+    /** Where they are now: none when the game gets the touches. */
+    private var padAreas: List<RectF> = emptyList()
     private var panel: PanelView? = null
     private val main = Handler(Looper.getMainLooper())
 
@@ -60,6 +67,7 @@ class Overlay(
             true
         }
         windows.addView(view, viewParams)
+        for ((pad, params) in pads.zip(padParams)) windows.addView(pad, params)
         windows.addView(bubble, bubbleParams)
         onButtonMoved(buttonArea())
     }
@@ -104,8 +112,24 @@ class Overlay(
         onPanel(false)
     }
 
+    /** These parts of the screen are for us from now on, and not for the game. */
+    fun setPads(areas: List<RectF>) {
+        if (areas == padAreas) return
+        padAreas = areas
+        for ((i, pad) in pads.withIndex()) {
+            val area = areas.getOrNull(i)
+            if (area != null) windows.updateViewLayout(pad, padParams[i].apply {
+                x = area.left.toInt()
+                y = area.top.toInt()
+                width = area.width().toInt()
+                height = area.height().toInt()
+            })
+            pad.visibility = if (area != null && !bubble.isFixed) View.VISIBLE else View.GONE
+        }
+    }
+
     /**
-     * Touches the game in place of the user, and never our own button.
+     * Touches the game in place of the user, and never our own windows.
      * @param isBare hides everything of ours meanwhile
      * @param then on another thread, once that is over
      */
@@ -120,12 +144,14 @@ class Overlay(
                 main.post {
                     bubble.isFixed = false
                     if (hides) setVisible(true)
+                    for (i in padAreas.indices) pads[i].visibility = View.VISIBLE
                 }
                 then(answer)
             }
         }
-        if (!hides) return send()
-        setVisible(false)
+        if (!hides && padAreas.isEmpty()) return send()
+        for (pad in pads) pad.visibility = View.GONE
+        if (hides) setVisible(false)
         whenShown(send)
     }
 
@@ -149,6 +175,7 @@ class Overlay(
     fun remove() {
         closePanel()
         windows.removeView(view)
+        for (pad in pads) windows.removeView(pad)
         windows.removeView(bubble)
     }
 

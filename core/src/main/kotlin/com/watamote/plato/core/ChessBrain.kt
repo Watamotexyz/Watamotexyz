@@ -36,7 +36,10 @@ class ChessBrain(private val engine: ChessEngine?, private val later: (() -> Uni
             .also { last = name to it }
     }
 
-    /** It is the turn of the other one: thinks about their move in the meantime, to answer better and faster. */
+    /**
+     * Thinks about this board before the answer is asked for, to give it better and faster: it is the turn of
+     * the other one, or the game does not say yet that it is mine.
+     */
     fun expect(board: ChessBoard) {
         val name = board.fen()
         if (engine == null || name == ahead) return
@@ -78,15 +81,15 @@ class ChessBrain(private val engine: ChessEngine?, private val later: (() -> Uni
         private const val FAR = 9
 
         /**
-         * How long to think: most of the time is needed to play the move.
+         * How long to think at most: the time is needed to play the move. With a whole second, the moves are
+         * hardly better than with a quarter of it; with less than that, they start to get worse.
          * @param left on my clock, in seconds; null when it is not known
          */
         fun millis(left: Int?) = when {
-            left == null || left >= 180 -> 1000L
-            left >= 90 -> 700L
-            left >= 45 -> 350L
-            left >= 20 -> 180L
-            else -> 90L
+            left == null || left >= 90 -> 250L
+            left >= 45 -> 180L
+            left >= 20 -> 120L
+            else -> 70L
         }
     }
 }

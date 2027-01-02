@@ -84,7 +84,7 @@ class ChessGame(host: Host) : Game(host) {
                 Look.READY
             }
             ChessTracker.State.THEIRS -> {
-                tracker.board?.takeIf { it.side != now.mySide }?.let(brain::expect)
+                tracker.board?.let(brain::expect)
                 Look.ABSENT
             }
             ChessTracker.State.MOVING -> waiting

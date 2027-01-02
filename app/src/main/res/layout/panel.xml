@@ -214,11 +214,11 @@
                 </com.google.android.material.button.MaterialButtonToggleGroup>
 
                 <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/traces"
+                    android:id="@+id/fingers"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:minHeight="48dp"
-                    android:text="@string/traces_words"
+                    android:text="@string/helps_fingers"
                     android:textSize="16sp" />
 
                 <TextView

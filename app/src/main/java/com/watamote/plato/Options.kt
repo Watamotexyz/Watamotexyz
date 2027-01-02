@@ -35,10 +35,10 @@ class Options(context: Context) {
         get() = saved.getString("word_length", null)?.let { name -> WordLength.entries.find { it.name == name } }
         set(value) = saved.edit().putString("word_length", value?.name).apply()
 
-    /** Draw the words of the word game without waiting for the user, see [Tracer]. */
-    var tracesWords: Boolean
-        get() = saved.getBoolean("traces_words", false)
-        set(value) = saved.edit().putBoolean("traces_words", value).apply()
+    /** In the word game, a touch is enough instead of a slide of the finger, see [Tracer]. */
+    var helpsFingers: Boolean
+        get() = saved.getBoolean("helps_fingers", false)
+        set(value) = saved.edit().putBoolean("helps_fingers", value).apply()
 
     /** The way of touching that worked the last time, or null. */
     var traceWay: Tracer.Way?

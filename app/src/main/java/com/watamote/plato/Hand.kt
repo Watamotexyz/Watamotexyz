@@ -12,13 +12,13 @@ import android.util.Log
 import java.util.concurrent.Executors
 
 /**
- * "Plato Auto", the small app that touches the screen in place of the player. It is apart because
+ * "Plato Geste", the small app that slides the finger for players who cannot do it. It is apart because
  * phones refuse to install by hand an app that asks for this permission: the advice does without.
  */
 object Hand {
     enum class State { MISSING, NOT_ALLOWED, READY }
 
-    /** What Android says of a gesture, or [SILENT] when Plato Auto does not run. */
+    /** What Android says of a gesture, or [SILENT] when Plato Geste does not run. */
     enum class Answer { DONE, CANCELLED, REFUSED, SILENT }
 
     /**

@@ -38,6 +38,8 @@ class OverlayContent(
     val pick: PickDrawing? = null,
     val pool: PoolDrawing? = null,
     val spell: SpellDrawing? = null,
+    /** Writes the texts on a large button that fills this area. */
+    val button: RectF? = null,
     val debug: Bitmap? = null,
     val debugScale: Float = 1f,
     /** Small lines at the bottom, to check what was measured. */
@@ -194,6 +196,7 @@ class OverlayView(context: Context) : View(context) {
     private val wordLink = stroke(Color.rgb(25, 95, 255), 1f)
     private val wordArrow = fill(Color.rgb(25, 95, 255))
     private val panel = fill(Color.argb(195, 0, 0, 0))
+    private val buttonFill = fill(Color.argb(235, 16, 92, 44))
     private val title = text(20f).apply { isFakeBoldText = true }
     private val subtitle = text(13f).apply { color = Color.rgb(225, 225, 225) }
     private val label = text(13f).apply { isFakeBoldText = true }
@@ -225,7 +228,7 @@ class OverlayView(context: Context) : View(context) {
         for ((i, note) in c.notes.asReversed().withIndex()) {
             drawNote(canvas, centerX, location[1] + height - sp(70f + 15f * i), note)
         }
-        c.title?.let { drawText(canvas, centerX, c.textY, it, c.subtitle, c.good) }
+        c.title?.let { if (c.button != null) drawButton(canvas, c.button, it, c.subtitle) else drawText(canvas, centerX, c.textY, it, c.subtitle, c.good) }
     }
 
     private fun drawGolf(canvas: Canvas, g: GolfDrawing) {
@@ -544,6 +547,29 @@ class OverlayView(context: Context) : View(context) {
         canvas.drawRect(x - half, y - sp(14f), x + half, y + sp(6f), panel)
         canvas.drawText(note, x, y, subtitle)
         canvas.restore()
+    }
+
+    private fun drawButton(canvas: Canvas, area: RectF, line: String, detail: String?) {
+        val corner = sp(18f)
+        val inside = RectF(area).apply { inset(sp(4f), sp(4f)) }
+        canvas.drawRoundRect(inside, corner, corner, buttonFill)
+        link.strokeWidth = sp(3f)
+        canvas.drawRoundRect(inside, corner, corner, link)
+        val details = detail.orEmpty().split('\n').filter { it.isNotEmpty() }
+        val x = inside.centerX()
+        val top = inside.centerY() - details.size * sp(9f)
+        fun write(text: String, y: Float, paint: Paint) {
+            val fit = minOf(1f, (inside.width() - sp(20f)) / paint.measureText(text))
+            canvas.save()
+            canvas.scale(fit, fit, x, y)
+            canvas.drawText(text, x, y, paint)
+            canvas.restore()
+        }
+        title.color = Color.WHITE
+        title.textSize = sp(26f)
+        write(line, top + sp(8f), title)
+        title.textSize = sp(20f)
+        for ((i, text) in details.withIndex()) write(text, top + sp(30f + 18f * i), subtitle)
     }
 
     private fun drawText(canvas: Canvas, x: Float, y: Float, line: String, detail: String?, good: Boolean) {

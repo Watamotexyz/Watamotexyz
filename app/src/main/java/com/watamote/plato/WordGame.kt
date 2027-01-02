@@ -1,8 +1,11 @@
 package com.watamote.plato
 
+import android.graphics.RectF
+import android.os.SystemClock
 import com.watamote.plato.core.Area
 import com.watamote.plato.core.FoundWord
 import com.watamote.plato.core.Frame
+import com.watamote.plato.core.Pt
 import com.watamote.plato.core.WordBoard
 import com.watamote.plato.core.WordDetector
 import com.watamote.plato.core.WordDictionary
@@ -11,6 +14,8 @@ import com.watamote.plato.core.WordLanguage
 import com.watamote.plato.core.WordMemory
 import com.watamote.plato.core.WordSolver
 import com.watamote.plato.core.WordTrace
+import kotlin.math.abs
+import kotlin.math.hypot
 
 /** Wordbox, "boîte à mots": shows a word to draw with the finger, then the next one as soon as it is drawn. */
 class WordGame(host: Host) : Game(host) {
@@ -36,6 +41,9 @@ class WordGame(host: Host) : Game(host) {
     private var lit: List<Int> = emptyList()
     private var coveredSince = 0L
     private val tracer = Tracer(host)
+    /** For fingers that cannot slide: the letters touched so far, and the word to slide over once they ask for it. */
+    private val chosen = ArrayList<Int>()
+    private var wanted: List<Int>? = null
 
     override val pace = 25L
 
@@ -104,6 +112,8 @@ class WordGame(host: Host) : Game(host) {
         lit = emptyList()
         coveredSince = 0
         tracer.start(asked)
+        chosen.clear()
+        wanted = null
         host.present(this, needsTurn = false) { next() }
     }
 
@@ -123,13 +133,86 @@ class WordGame(host: Host) : Game(host) {
             else -> "+${now.points} point${if (now.points > 1) "s" else ""}" + (if (now.isSure) "" else " (mot rare)") + " · encore ${left - 1}"
         }
         val language = if ((host.options.wordLanguage ?: board?.language ?: host.options.lastWordLanguage) == WordLanguage.FRENCH) "français" else "anglais"
+        if (tracer.isOn) return drawForTouch(g, all, hint)
         val content = OverlayContent(
             title = now?.text ?: "Tous les mots sont faits !", subtitle = listOfNotNull(hint, tracer.news).joinToString("\n"), textY = textY(g) * host.scale,
             good = now != null && now.points >= 10,
             word = now?.let { WordDrawing(it.path.map { tile -> screen(g.center(tile)) }, g.radius * host.scale) },
             notes = if (host.debug) notes(all, language) else emptyList()
         )
-        host.ui { show(content) }
+        host.ui {
+            setPads(emptyList())
+            show(content)
+        }
+    }
+
+    /** The same with a large button: a touch there slides over the word, or over the letters that were touched. */
+    private fun drawForTouch(g: WordGrid, all: WordSolver, hint: String) {
+        val path = wanted ?: chosen.ifEmpty { word?.path.orEmpty() }.toList()
+        val text = text(path)
+        val known = all.words.find { it.text == text }
+        val title = when {
+            path.isEmpty() -> "Tous les mots sont faits !"
+            wanted != null -> "Je trace $text…"
+            isShort(path) -> "$text…"
+            else -> "TRACER $text"
+        }
+        val detail = when {
+            wanted != null -> tracer.news
+            chosen.isEmpty() -> "$hint\nou touche les lettres une par une"
+            isShort(path) -> "touche la lettre suivante\nou encore celle-ci pour l'enlever"
+            known != null -> "+${known.points} point${if (known.points > 1) "s" else ""}\ntouche ici, ou encore la dernière lettre"
+            else -> "pas dans ma liste\ntouche ici pour essayer quand même"
+        }
+        val button = button(g)
+        val content = OverlayContent(
+            title = title, subtitle = detail, button = button,
+            word = if (path.isEmpty()) null else WordDrawing(path.map { screen(g.center(it)) }, g.radius * host.scale)
+        )
+        val letters = RectF(0f, top(g) * host.scale, Frame.WORK_WIDTH * host.scale, bottom(g) * host.scale)
+        host.ui {
+            setPads(listOf(letters, button))
+            show(content)
+        }
+    }
+
+    /** Next to our round button, between the time that is left and the chat. */
+    private fun button(g: WordGrid) = textY(g).let { y -> RectF(8 * host.scale, (y - 46) * host.scale, 296 * host.scale, (y + 46) * host.scale) }
+
+    /** The game would not take it yet. */
+    private fun isShort(path: List<Int>) = text(path).length < (board?.minLetters ?: 3)
+
+    private fun text(path: List<Int>) = board?.let { read -> path.joinToString("") { read.tiles[it] } }.orEmpty()
+
+    override fun onTouched(at: Pt) {
+        val g = grid ?: return
+        if (wanted != null || !tracer.isOn) return
+        if (at.y > bottom(g)) return slide(chosen.ifEmpty { word?.path.orEmpty() }.toList())
+        // The nearest one, wherever the finger lands.
+        val tile = (0 until g.size).minByOrNull { g.center(it).let { c -> hypot(c.x - at.x, c.y - at.y) } } ?: return
+        val last = chosen.lastOrNull()
+        when {
+            tile == last && !isShort(chosen) -> return slide(chosen.toList())
+            tile == last -> chosen.removeAt(chosen.lastIndex)
+            tile in chosen -> while (chosen.last() != tile) chosen.removeAt(chosen.lastIndex)
+            last != null && !areNear(g, last, tile) -> {
+                chosen.clear()
+                chosen.add(tile)
+            }
+            else -> chosen.add(tile)
+        }
+        draw()
+    }
+
+    private fun areNear(g: WordGrid, a: Int, b: Int) =
+        abs(a % g.columns - b % g.columns) <= 1 && abs(a / g.columns - b / g.columns) <= 1
+
+    /** The player asks for this word. */
+    private fun slide(path: List<Int>) {
+        if (isShort(path)) return
+        wanted = path
+        draw()
+        grid?.let { help(it, SystemClock.uptimeMillis()) }
     }
 
     /** What was read, to check it. */
@@ -150,7 +233,7 @@ class WordGame(host: Host) : Game(host) {
         val now = WordDetector.lit(frame, here, look)
         val changed = WordDetector.changed(frame, here, look, now)
         // The finger lights the tiles one after the other: more at once is another screen.
-        val path = word?.path.orEmpty()
+        val path = wanted.orEmpty()
         // The word that is being drawn can come faster than that.
         val sudden = if (tracer.isBusy) now.count { it !in path && it !in lit } > 2 else now.size - lit.size > SUDDEN
         val isOther = sudden && now.size > g.size / 2
@@ -163,7 +246,7 @@ class WordGame(host: Host) : Game(host) {
         }
         coveredSince = 0
         lit = now
-        if (tracer.isOn || tracer.isBusy) return traceAlone(g, sight.time)
+        if (tracer.isOn || tracer.isBusy) return help(g, sight.time)
         val asked = word
         when (trace.see(now, asked?.path, sight.time)) {
             null -> Unit
@@ -184,22 +267,30 @@ class WordGame(host: Host) : Game(host) {
         }
     }
 
-    private fun traceAlone(g: WordGrid, time: Long) {
-        val asked = word ?: return
-        when (tracer.see(lit, asked.path, time)) {
+    /** Slides over the word that the player asked for, once: the next one is for them to choose. */
+    private fun help(g: WordGrid, time: Long) {
+        val path = wanted ?: return
+        when (tracer.see(lit, path, time)) {
             null -> Unit
             Tracer.End.DONE -> {
-                solver?.remove(asked)
-                memory.add(asked.text)
-                next(asked)
+                wanted = null
+                chosen.clear()
+                val text = text(path)
+                memory.add(text)
+                val done = solver?.words?.find { it.text == text }
+                if (done != null) solver?.remove(done)
+                return if (done != null && done == word) next(done) else draw()
             }
             Tracer.End.CHANGED -> {
-                trace = WordTrace(g.columns)
+                if (!tracer.isOn) {
+                    wanted = null
+                    chosen.clear()
+                    trace = WordTrace(g.columns)
+                }
                 draw()
             }
         }
-        val now = word ?: return
-        if (tracer.isReady(lit, time)) tracer.play(now.path.map { screen(g.center(it)) }, g.radius * host.scale, lit)
+        if (wanted != null && tracer.isReady(lit, time)) tracer.play(path.map { screen(g.center(it)) }, g.radius * host.scale, lit)
     }
 
     /** Shows the next word. @param after what was just played */
@@ -212,6 +303,7 @@ class WordGame(host: Host) : Game(host) {
 
     override fun skip() {
         val now = word ?: return
+        chosen.clear()
         solver?.postpone(now)
         next(now)
     }

@@ -115,7 +115,7 @@ class ChessEngine(private val command: List<String>, private val threads: Int, p
             while (!what()) {
                 val left = (end - System.nanoTime()) / 1_000_000
                 if (left <= 0 || !isRunning) return what()
-                lock.wait(minOf(left, 100))
+                lock.wait(minOf(left, 20))
             }
         }
         return true
@@ -159,7 +159,7 @@ class ChessEngine(private val command: List<String>, private val threads: Int, p
         waitUntil(millis + STOP_MS) {
             val now = line
             !isSearching || now != null && (now.mateIn > 0 && now.mateIn <= 10 && now.depth >= 2 * now.mateIn + 2 ||
-                steady >= STEADY && now.depth >= DEEP && System.nanoTime() - begin > millis * 250_000)
+                steady >= STEADY && now.depth >= DEEP && System.nanoTime() - begin > millis * 300_000)
         }
         val isOver = synchronized(lock) { !isSearching }
         if (!isOver) {
@@ -193,7 +193,7 @@ class ChessEngine(private val command: List<String>, private val threads: Int, p
         const val MOST_STARTS = 3
         const val START_MS = 4000L
         const val STOP_MS = 1000L
-        const val STEADY = 6
-        const val DEEP = 17
+        const val STEADY = 4
+        const val DEEP = 15
     }
 }

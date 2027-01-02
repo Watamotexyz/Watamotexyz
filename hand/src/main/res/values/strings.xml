@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Plato Auto</string>
-    <string name="purpose">Cette petite appli touche l\'écran à ta place, seulement quand Plato Helper le lui demande. Elle ne lit rien et n\'a pas accès à Internet.</string>
-    <string name="steps">1. Touche «\u00A0Autoriser\u00A0»\u00A0: les réglages d\'accessibilité s\'ouvrent.\n2. Choisis «\u00A0Plato Auto\u00A0», souvent rangé dans «\u00A0Applications installées\u00A0» ou «\u00A0Applications téléchargées\u00A0».\n3. Active-le, accepte, puis reviens ici.</string>
+    <string name="app_name">Plato Geste</string>
+    <string name="purpose">Pour les joueurs qui ont du mal à faire glisser leur doigt\u00A0: ils touchent un mot, et cette petite appli fait le geste à leur place. Un appui, un mot\u00A0: elle ne joue jamais toute seule. Elle ne lit rien et n\'a pas accès à Internet.</string>
+    <string name="steps">1. Touche «\u00A0Autoriser\u00A0»\u00A0: les réglages d\'accessibilité s\'ouvrent.\n2. Choisis «\u00A0Plato Geste\u00A0», souvent rangé dans «\u00A0Applications installées\u00A0» ou «\u00A0Applications téléchargées\u00A0».\n3. Active-le, accepte, puis reviens ici.</string>
     <string name="allow">Autoriser</string>
     <string name="unlock_steps">Si Android refuse avec «\u00A0Paramètre restreint\u00A0», ou si la ligne est grisée\u00A0:\n1. Touche «\u00A0Débloquer\u00A0»\u00A0: la fiche de l\'appli s\'ouvre.\n2. Touche les trois points en haut à droite, puis «\u00A0Autoriser les paramètres restreints\u00A0».\n3. Reviens ici et touche encore «\u00A0Autoriser\u00A0».</string>
     <string name="unlock">Débloquer</string>
-    <string name="ready">C\'est prêt\u00A0: Plato Helper peut jouer à ta place.</string>
+    <string name="ready">C\'est prêt\u00A0! Dans Plato Helper, allume «\u00A0Aide aux doigts\u00A0».</string>
     <string name="open_helper">Ouvrir Plato Helper</string>
-    <string name="touch_service_summary">Joue à ta place dans Plato</string>
-    <string name="touch_service_description">Permet à Plato Helper de tracer les mots à ta place dans la boîte à mots, seulement quand «\u00A0Tracer les mots tout seul\u00A0» est activé. L\'appli ne lit pas le contenu des autres applis avec cette autorisation.</string>
+    <string name="touch_service_summary">Fait glisser le doigt à ta place dans la boîte à mots</string>
+    <string name="touch_service_description">Outil d\'accessibilité pour les personnes qui ont du mal à faire glisser leur doigt. À chaque fois que le joueur touche un mot, Plato Geste fait le glissé à sa place dans la boîte à mots. Il ne fait rien sans cet appui et ne lit pas le contenu des autres applis.</string>
 </resources>
