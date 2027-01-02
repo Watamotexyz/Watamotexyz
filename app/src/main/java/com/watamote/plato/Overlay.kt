@@ -6,6 +6,8 @@ import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.hardware.input.InputManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.TypedValue
 import android.view.Choreographer
 import android.view.Gravity
@@ -17,7 +19,7 @@ import android.view.WindowManager
 @SuppressLint("ClickableViewAccessibility")
 class Overlay(
     private val context: Context,
-    private val screenWidth: Int,
+    screenWidth: Int,
     screenHeight: Int,
     onTap: () -> Unit,
     onLongPress: () -> Unit,
@@ -29,6 +31,9 @@ class Overlay(
     /** Where the button is on the screen, now and every time it is moved. */
     private val onButtonMoved: (RectF) -> Unit
 ) {
+    /** Free on every game: right side, between the board and the chat. */
+    private val homeX = screenWidth - dp(60)
+    private val homeY = (screenHeight * 0.862f).toInt()
     private val windows = context.getSystemService(WindowManager::class.java)
     private val view = OverlayView(context)
     private val viewParams = params(WindowManager.LayoutParams.MATCH_PARENT, CLICK_THROUGH).apply {
@@ -38,9 +43,8 @@ class Overlay(
         }
     }
     private val bubbleParams = params(dp(52), BASE_FLAGS).apply {
-        // Free on every game: right side, between the board and the chat.
-        x = screenWidth - dp(60)
-        y = (screenHeight * 0.862f).toInt()
+        x = homeX
+        y = homeY
     }
     private val bubble: BubbleView = BubbleView(context, onTap, onLongPress) { dx, dy ->
         bubbleParams.x += dx.toInt()
@@ -48,6 +52,7 @@ class Overlay(
         moveBubble()
     }
     private var panel: PanelView? = null
+    private val main = Handler(Looper.getMainLooper())
 
     init {
         view.setOnTouchListener { _, event ->
@@ -97,6 +102,44 @@ class Overlay(
         panel = null
         windows.removeView(closed)
         onPanel(false)
+    }
+
+    /**
+     * Touches the game in place of the user, and never our own button.
+     * @param isBare hides everything of ours meanwhile
+     * @param then on another thread, once that is over
+     */
+    fun touch(order: Hand.Order, isBare: Boolean, then: (Hand.Answer) -> Unit) {
+        // The phone would drop one of the two fingers.
+        if (panel != null || bubble.isHeld) return then(Hand.Answer.CANCELLED)
+        bubble.isFixed = true
+        val button = buttonArea().apply { inset(-dp(6).toFloat(), -dp(6).toFloat()) }
+        val hides = isBare || order.points.any { button.contains(it.x, it.y) }
+        val send = {
+            Hand.send(context, order) { answer ->
+                main.post {
+                    bubble.isFixed = false
+                    if (hides) setVisible(true)
+                }
+                then(answer)
+            }
+        }
+        if (!hides) return send()
+        setVisible(false)
+        whenShown(send)
+    }
+
+    /** Puts the button back to where it does not hide anything. */
+    fun bringButtonHome() {
+        bubbleParams.x = homeX
+        bubbleParams.y = homeY
+        moveBubble()
+    }
+
+    private fun setVisible(isVisible: Boolean) {
+        val now = if (isVisible) View.VISIBLE else View.INVISIBLE
+        view.visibility = now
+        bubble.visibility = now
     }
 
     private fun buttonArea() = with(bubbleParams) {

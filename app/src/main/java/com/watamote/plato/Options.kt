@@ -35,6 +35,16 @@ class Options(context: Context) {
         get() = saved.getString("word_length", null)?.let { name -> WordLength.entries.find { it.name == name } }
         set(value) = saved.edit().putString("word_length", value?.name).apply()
 
+    /** Draw the words of the word game without waiting for the user, see [Tracer]. */
+    var tracesWords: Boolean
+        get() = saved.getBoolean("traces_words", false)
+        set(value) = saved.edit().putBoolean("traces_words", value).apply()
+
+    /** The way of touching that worked the last time, or null. */
+    var traceWay: Tracer.Way?
+        get() = saved.getString("trace_way", null)?.let { name -> Tracer.Way.entries.find { it.name == name } }
+        set(value) = saved.edit().putString("trace_way", value?.name).apply()
+
     private fun language(key: String) = saved.getString(key, null)?.let { name -> WordLanguage.entries.find { it.name == name } }
 
     /** The language of the last game of Spelldown. */

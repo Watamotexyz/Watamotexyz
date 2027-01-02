@@ -30,4 +30,8 @@
     <string name="close">Fermer</string>
     <string name="panel_playing">En cours\u00A0: %s</string>
     <string name="panel_waiting">J\'attends ton tour</string>
+    <string name="traces_words">Tracer les mots tout seul</string>
+    <string name="hand_missing">Il manque la petite appli «\u00A0Plato Auto\u00A0»\u00A0: installe-la d\'abord.</string>
+    <string name="hand_not_allowed">Il manque ton autorisation\u00A0: touche ici pour ouvrir Plato Auto.</string>
+    <string name="hand_ready">Prêt\u00A0: lance une boîte à mots, j\'essaie plusieurs façons d\'appuyer et je garde la bonne.</string>
 </resources>

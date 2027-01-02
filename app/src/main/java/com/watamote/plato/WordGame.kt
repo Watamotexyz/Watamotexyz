@@ -35,6 +35,7 @@ class WordGame(host: Host) : Game(host) {
     /** Tiles that were lit at the last look, and since when something else is over the letters, or 0. */
     private var lit: List<Int> = emptyList()
     private var coveredSince = 0L
+    private val tracer = Tracer(host)
 
     override val pace = 25L
 
@@ -102,6 +103,7 @@ class WordGame(host: Host) : Game(host) {
         trace = WordTrace(all.columns)
         lit = emptyList()
         coveredSince = 0
+        tracer.start(asked)
         host.present(this, needsTurn = false) { next() }
     }
 
@@ -122,7 +124,7 @@ class WordGame(host: Host) : Game(host) {
         }
         val language = if ((host.options.wordLanguage ?: board?.language ?: host.options.lastWordLanguage) == WordLanguage.FRENCH) "français" else "anglais"
         val content = OverlayContent(
-            title = now?.text ?: "Tous les mots sont faits !", subtitle = hint, textY = textY(g) * host.scale,
+            title = now?.text ?: "Tous les mots sont faits !", subtitle = listOfNotNull(hint, tracer.news).joinToString("\n"), textY = textY(g) * host.scale,
             good = now != null && now.points >= 10,
             word = now?.let { WordDrawing(it.path.map { tile -> screen(g.center(tile)) }, g.radius * host.scale) },
             notes = if (host.debug) notes(all, language) else emptyList()
@@ -148,7 +150,10 @@ class WordGame(host: Host) : Game(host) {
         val now = WordDetector.lit(frame, here, look)
         val changed = WordDetector.changed(frame, here, look, now)
         // The finger lights the tiles one after the other: more at once is another screen.
-        val isOther = now.size - lit.size > SUDDEN && now.size > g.size / 2
+        val path = word?.path.orEmpty()
+        // The word that is being drawn can come faster than that.
+        val sudden = if (tracer.isBusy) now.count { it !in path && it !in lit } > 2 else now.size - lit.size > SUDDEN
+        val isOther = sudden && now.size > g.size / 2
         if (isOther || changed > 2) {
             if (coveredSince == 0L) coveredSince = sight.time
             // A few letters behind points or a message: the advice stays, they will be back.
@@ -158,6 +163,7 @@ class WordGame(host: Host) : Game(host) {
         }
         coveredSince = 0
         lit = now
+        if (tracer.isOn || tracer.isBusy) return traceAlone(g, sight.time)
         val asked = word
         when (trace.see(now, asked?.path, sight.time)) {
             null -> Unit
@@ -176,6 +182,24 @@ class WordGame(host: Host) : Game(host) {
                 if (asked in drawn) next(asked) else draw()
             }
         }
+    }
+
+    private fun traceAlone(g: WordGrid, time: Long) {
+        val asked = word ?: return
+        when (tracer.see(lit, asked.path, time)) {
+            null -> Unit
+            Tracer.End.DONE -> {
+                solver?.remove(asked)
+                memory.add(asked.text)
+                next(asked)
+            }
+            Tracer.End.CHANGED -> {
+                trace = WordTrace(g.columns)
+                draw()
+            }
+        }
+        val now = word ?: return
+        if (tracer.isReady(lit, time)) tracer.play(now.path.map { screen(g.center(it)) }, g.radius * host.scale, lit)
     }
 
     /** Shows the next word. @param after what was just played */

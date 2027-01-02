@@ -3,6 +3,7 @@ package com.watamote.plato
 import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
@@ -60,6 +61,20 @@ class PanelView(
         choose(views.lengths, mapOf(views.lengthAny.id to null, views.lengthShort.id to WordLength.SHORT, views.lengthMedium.id to WordLength.MEDIUM,
             views.lengthLong.id to WordLength.LONG), options.wordLength) { options.wordLength = it }
 
+        views.traces.isChecked = options.tracesWords
+        showHand()
+        views.traces.setOnCheckedChangeListener { _, isOn ->
+            options.tracesWords = isOn
+            showHand()
+            onAction(Action.RECOMPUTE)
+        }
+        views.hand.setOnClickListener {
+            Hand.open(context)?.let { hand ->
+                onClose()
+                context.startActivity(hand.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+
         views.detection.isChecked = state.showsDetection
         views.detection.setOnCheckedChangeListener { _, _ -> onAction(Action.SWITCH_DETECTION) }
 
@@ -68,6 +83,18 @@ class PanelView(
         views.skip.setOnClickListener { finish(Action.SKIP) }
         views.recompute.setOnClickListener { finish(Action.RECOMPUTE) }
         views.stop.setOnClickListener { finish(Action.STOP) }
+    }
+
+    /** What is missing to draw the words alone. */
+    private fun showHand() = with(views.hand) {
+        visibility = if (options.tracesWords) View.VISIBLE else View.GONE
+        val state = Hand.state(context)
+        setText(when (state) {
+            Hand.State.MISSING -> R.string.hand_missing
+            Hand.State.NOT_ALLOWED -> R.string.hand_not_allowed
+            Hand.State.READY -> R.string.hand_ready
+        })
+        setTextColor(context.getColor(if (state == Hand.State.READY) R.color.portal else R.color.warning))
     }
 
     /** One of several buttons, each with what it stands for. */

@@ -64,8 +64,11 @@ class Watcher(
     /** Where our button is, in the frame. */
     private var button = Area(0, 0, 0, 0)
     private var buttonHiddenAt = 0L
+    /** When the user left it over a game, until we looked under it. */
+    private var buttonMovedAt = 0L
     /** Looked under the button already, this turn. */
     private var hasPeeked = false
+    private var isLeftOver = false
 
     private val look = Runnable {
         nextLook = Long.MAX_VALUE
@@ -149,6 +152,7 @@ class Watcher(
 
     fun onButtonMoved(on: RectF) {
         button = Area((on.left / scale).toInt(), (on.top / scale).toInt(), (on.right / scale).toInt() + 1, (on.bottom / scale).toInt() + 1)
+        buttonMovedAt = if (button.top < capture.reduction.height * 4 / 5) SystemClock.uptimeMillis() else 0
     }
 
     /** Faster than through the panel. */
@@ -193,6 +197,9 @@ class Watcher(
                     hasMessage || isUnderButton(candidate.area) -> clear(candidate.area)
                     else -> {
                         game = candidate
+                        // Some games cannot be recognized at all with our button over them.
+                        if (isLeftOver && hides(candidate.area)) ui { bringButtonHome() }
+                        isLeftOver = false
                         think()
                     }
                 }
@@ -204,6 +211,10 @@ class Watcher(
         // Did the user leave our button over the game?
         if (turnSince != 0L && !hasPeeked && now - turnSince > PEEK_MS && button.top < capture.reduction.height * 4 / 5) {
             hasPeeked = true
+            clear(null)
+        } else if (turnSince == 0L && buttonMovedAt != 0L && now - buttonMovedAt > PEEK_MS) {
+            buttonMovedAt = 0
+            isLeftOver = true
             clear(null)
         }
         checkAsked(sight)
@@ -222,7 +233,9 @@ class Watcher(
         }
     }
 
-    private fun isUnderButton(area: Area?) = buttonHiddenAt == 0L && area != null &&
+    private fun isUnderButton(area: Area?) = buttonHiddenAt == 0L && hides(area)
+
+    private fun hides(area: Area?) = area != null &&
         button.left < area.right && button.right > area.left && button.top < area.bottom && button.bottom > area.top
 
     /** Takes away what we show over this part of the screen, or all of it, to look once more. */
@@ -239,6 +252,7 @@ class Watcher(
     private fun showButton() {
         if (buttonHiddenAt == 0L) return
         buttonHiddenAt = 0
+        isLeftOver = false
         ui { setBubbleVisible(true) }
     }
 

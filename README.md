@@ -75,7 +75,18 @@ une manche bloquée donne au plus léger les points de l'autre.
   moyens (5-6) ou les plus longs ;
 - passe au mot suivant dès que le doigt touche la dernière lettre ; un appui long sur le portail saute
   un mot ;
-- retient tous les mots faits pendant la manche, même ceux trouvés sans l'aide : ils ne reviennent pas.
+- retient tous les mots faits pendant la manche, même ceux trouvés sans l'aide : ils ne reviennent pas ;
+- « Tracer les mots tout seul » (éteint au départ, à l'essai) : trace à ta place avec **Plato Auto**.
+
+Personne ne sait d'avance quelle façon d'appuyer Plato accepte. L'appli en essaie donc plusieurs, de
+la plus rapide à la plus lente, regarde à l'écran si les lettres s'allument, garde la bonne et
+accélère tant qu'aucune lettre ne manque. Si rien ne marche, elle l'écrit sous le mot, avec ce
+qu'Android a répondu : si les gestes sont faits mais que rien ne s'allume, c'est Plato qui ne les
+prend pas. À garder pour les parties privées.
+
+Android réserve les appuis automatiques à l'autorisation d'accessibilité, et Play Protect bloque les
+applis installées à la main qui la demandent. Ils sont donc dans une petite appli à part et
+facultative, Plato Auto, qui ne lit pas l'écran, n'a pas Internet et n'obéit qu'à Plato Helper.
 
 Plato ne dit pas quel dictionnaire il utilise : un mot conseillé peut être refusé, surtout ceux
 marqués « mot rare », que toutes les listes n'ont pas. Listes utilisées : ENABLE (domaine public) et
@@ -179,7 +190,10 @@ des mots, recalculer, arrêter. On peut aussi le déplacer.
 - `app/` : capture d'écran (`ScreenCapture`), affichage (`Overlay`, `OverlayView`), portail et menu
   (`BubbleView`, `PanelView`), suivi de la partie (`Watcher`), un fichier par jeu (`FourGame`,
   `BoxGame`, `GolfGame`, `BankrollGame`, `WordGame`, `OchoGame`,
-  `DominoGame`, `ChessGame`, `PoolGame`, `SpellGame`), service (`HelperService`).
+  `DominoGame`, `ChessGame`, `PoolGame`, `SpellGame`), service (`HelperService`), mots tracés tout
+  seul (`Tracer`, qui choisit la façon d'appuyer, et `Hand`, qui parle à Plato Auto).
+- `hand/` : Plato Auto, qui touche l'écran (`TouchService`) à la demande de Plato Helper
+  (`OrderProvider`).
 - `tools/four_book.py` : fabrique la table d'ouvertures `four_book.bin`.
 - `tools/word_lists.py` : fabrique les dictionnaires `words_en.bin` et `words_fr.bin`.
 - `tools/spell_lists.py` : fabrique les listes de mots de Spelldown, `spell_*.bin`.
@@ -189,6 +203,7 @@ des mots, recalculer, arrêter. On peut aussi le déplacer.
 ```bash
 ./gradlew :core:test            # tests
 ./gradlew :app:assembleRelease  # Plato Helper, dans app/build/outputs/apk/release/
+./gradlew :hand:assembleRelease # Plato Auto, dans hand/build/outputs/apk/release/
 # rejouer des captures avec le code exact de l'appli :
 ./gradlew :core:test -Pplato.replay=golf.png -Pplato.out=/tmp/sortie
 ./gradlew :core:test -Pplato.grids=puissance4.png,bankroll.png

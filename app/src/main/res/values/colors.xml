@@ -5,6 +5,7 @@
     <color name="card">#F2141C38</color>
     <color name="scrim">#A0050814</color>
     <color name="ice">#B7E4F9</color>
+    <color name="warning">#FFC857</color>
     <color name="text">#F2F6FF</color>
     <color name="text_soft">#AEBBDD</color>
 </resources>
