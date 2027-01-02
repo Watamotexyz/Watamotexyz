@@ -67,6 +67,19 @@ marqués « mot rare », que toutes les listes n'ont pas. Listes utilisées : EN
 Letterpress (CC0) pour l'anglais, Letterpress (CC0) et
 [Grammalecte](https://grammalecte.net) 7.5 (MPL 2.0) pour le français.
 
+### Ocho
+- lit tes cartes, celle du dessus, le nombre de cartes de chaque adversaire et le sens du jeu ;
+- suit la partie : les cartes déjà sorties et ce que les autres n'ont pas quand ils piochent ;
+- finit la partie des dizaines de milliers de fois pour chaque carte possible, et montre celle qui gagne
+  le plus souvent, avec la couleur à demander après un joker ;
+- dit quand il vaut mieux piocher, et combien de cartes un « + » fait prendre.
+
+Les cartes reçues dépendent de la chance : même en jouant au mieux, personne ne gagne toutes les
+parties. Dans nos essais à deux joueurs, l'aide gagne environ 63 % des parties contre un adversaire qui
+joue bien et 81 % contre un adversaire qui joue au hasard. Ce qui reste une supposition : le nombre de
+cartes de chaque sorte, si l'inversion fait rejouer à deux et si une carte piochée peut être jouée tout
+de suite (ces deux règles sont apprises en jouant).
+
 ## Utilisation
 1. Installer l'APK (autoriser les sources inconnues).
 2. Ouvrir Plato Helper, accorder l'affichage par-dessus les autres applis et les notifications.
@@ -87,10 +100,11 @@ des mots, recalculer, arrêter. On peut aussi le déplacer.
   - `BoxDetector`, `BoxTurns`, `BoxSolver` : petits carrés
   - `BankrollDetector`, `NumberReader`, `BankrollSolver`, `BankrollAdviser` : Bankroll
   - `WordDetector`, `WordDictionary`, `WordSolver`, `WordTrace` : boîte à mots
+  - `OchoDetector`, `OchoSymbols`, `OchoTracker`, `OchoSolver`, `Ocho` (règles) : Ocho
   - `Brains`, `Budget` : calcul sur tous les cœurs du téléphone, en temps limité
 - `app/` : capture d'écran (`ScreenCapture`), affichage (`Overlay`, `OverlayView`), portail et menu
   (`BubbleView`, `PanelView`), suivi de la partie (`Watcher`), un fichier par jeu (`FourGame`,
-  `BoxGame`, `GolfGame`, `BankrollGame`, `WordGame`), service (`HelperService`).
+  `BoxGame`, `GolfGame`, `BankrollGame`, `WordGame`, `OchoGame`), service (`HelperService`).
 - `tools/four_book.py` : fabrique la table d'ouvertures `four_book.bin`.
 - `tools/word_lists.py` : fabrique les dictionnaires `words_en.bin` et `words_fr.bin`.
 - `tools/portal.py` : dessine le portail, le ciel étoilé et l'icône.
@@ -102,4 +116,5 @@ des mots, recalculer, arrêter. On peut aussi le déplacer.
 ./gradlew :core:test -Pplato.replay=golf.png -Pplato.out=/tmp/sortie
 ./gradlew :core:test -Pplato.grids=puissance4.png,bankroll.png
 ./gradlew :core:test -Pplato.words=mots.png
+./gradlew :core:test -Pplato.ocho=ocho.png
 ```

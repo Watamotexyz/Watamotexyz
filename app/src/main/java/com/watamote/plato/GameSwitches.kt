@@ -28,6 +28,6 @@ class GameSwitches(context: Context, attributes: AttributeSet?) : LinearLayout(c
 
     private companion object {
         /** Their help is not ready yet. */
-        val SOON = setOf(GameKind.OCHO, GameKind.DOMINO)
+        val SOON = setOf(GameKind.DOMINO)
     }
 }

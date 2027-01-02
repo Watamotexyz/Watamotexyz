@@ -1,6 +1,7 @@
 package com.watamote.plato
 
 import android.content.Context
+import com.watamote.plato.core.OchoRules
 import com.watamote.plato.core.WordLanguage
 import com.watamote.plato.core.WordLength
 
@@ -39,4 +40,15 @@ class Options(context: Context) {
     var bankrollPrices: String
         get() = saved.getString("bankroll_prices", null).orEmpty()
         set(value) = saved.edit().putString("bankroll_prices", value).apply()
+
+    /** What earlier games of Ocho taught about the rules. */
+    var ochoRules: OchoRules
+        get() {
+            fun known(key: String) = if (saved.contains(key)) saved.getBoolean(key, false) else null
+            return OchoRules(known("ocho_reverse_skips"), known("ocho_plays_drawn"))
+        }
+        set(value) = saved.edit().apply {
+            value.reverseSkips?.let { putBoolean("ocho_reverse_skips", it) }
+            value.playsDrawn?.let { putBoolean("ocho_plays_drawn", it) }
+        }.apply()
 }
