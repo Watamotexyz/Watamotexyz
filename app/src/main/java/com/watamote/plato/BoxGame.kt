@@ -11,6 +11,7 @@ import com.watamote.plato.core.BoxMove
 import com.watamote.plato.core.BoxOutlook
 import com.watamote.plato.core.BoxReading
 import com.watamote.plato.core.BoxTurns
+import com.watamote.plato.core.ChessDetector
 import com.watamote.plato.core.Frame
 
 /** Dots and boxes, "petits carrés": whoever closes a box gets it and plays again. */
@@ -54,6 +55,8 @@ class BoxGame(host: Host) : Game(host) {
         }
         val frame = sight.frame ?: return Look.ABSENT
         val found = BoxDetector.findGrid(frame, grid) ?: return Look.ABSENT
+        // An almost empty chess board looks the same.
+        if (found !== grid && ChessDetector.find(frame) != null) return Look.ABSENT
         grid = found
         val seen = BoxDetector.read(frame, found, turn)
         val scores = sight.sharp(Area(0, 0, frame.width, turn.y.toInt()))?.let { BoxDetector.scores(it, turn, host.scale) }

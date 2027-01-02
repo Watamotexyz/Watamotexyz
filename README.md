@@ -95,6 +95,20 @@ joue bien et 81 % contre un adversaire qui joue au hasard. Ce qui reste une supp
 cartes de chaque sorte, si l'inversion fait rejouer à deux et si une carte piochée peut être jouée tout
 de suite (ces deux règles sont apprises en jouant).
 
+### Échecs
+- lit les pièces et leur couleur, le dernier coup joué, ta pendule et à qui est le tour ; tu peux jouer
+  les blancs ou les noirs, en bas de l'écran ;
+- suit la partie coup par coup : droit de roquer, prise en passant, répétitions ;
+- [Stockfish](https://stockfishchess.org) 11 choisit le coup, bien plus fort que n'importe quel joueur. Il
+  réfléchit une seconde au plus, moins quand la pendule baisse, et commence pendant le tour de l'autre ;
+- cadre vert sur la pièce à jouer, flèche et cadre bleu sur la case d'arrivée, le coup écrit sous
+  l'échiquier : « Cavalier en f3 », « Mat en 3 », « Roque : touche le roi puis g1 » ;
+- un seul conseil par tour, qui ne change plus ; aucun quand tu regardes les coups précédents.
+
+Avec d'autres pièces que celles d'origine, l'appli apprend leur dessin au début de la partie : il faut
+donc qu'elle la voie commencer. Ce qui reste une supposition : la fenêtre de choix de la promotion, le
+roque en touchant le roi puis sa case d'arrivée, et la couleur d'un roi en échec.
+
 ## Utilisation
 1. Installer l'APK (autoriser les sources inconnues).
 2. Ouvrir Plato Helper, accorder l'affichage par-dessus les autres applis et les notifications.
@@ -117,13 +131,16 @@ des mots, recalculer, arrêter. On peut aussi le déplacer.
   - `WordDetector`, `WordDictionary`, `WordSolver`, `WordTrace` : boîte à mots
   - `OchoDetector`, `OchoSymbols`, `OchoTracker`, `OchoSolver`, `Ocho` (règles) : Ocho
   - `DominoDetector`, `DominoTracker`, `DominoSolver` : dominos
+  - `ChessDetector`, `ChessTracker`, `ChessBrain`, `ChessEngine` (dialogue avec Stockfish), `Chess`
+    (règles), `ChessSearch` (joueur de secours) : échecs
   - `Brains`, `Budget` : calcul sur tous les cœurs du téléphone, en temps limité
 - `app/` : capture d'écran (`ScreenCapture`), affichage (`Overlay`, `OverlayView`), portail et menu
   (`BubbleView`, `PanelView`), suivi de la partie (`Watcher`), un fichier par jeu (`FourGame`,
   `BoxGame`, `GolfGame`, `BankrollGame`, `WordGame`, `OchoGame`,
-  `DominoGame`), service (`HelperService`).
+  `DominoGame`, `ChessGame`), service (`HelperService`).
 - `tools/four_book.py` : fabrique la table d'ouvertures `four_book.bin`.
 - `tools/word_lists.py` : fabrique les dictionnaires `words_en.bin` et `words_fr.bin`.
+- `tools/build_stockfish.sh` : compile Stockfish pour Android, et pour les tests (`host`).
 - `tools/portal.py` : dessine le portail, le ciel étoilé et l'icône.
 
 ```bash
@@ -135,4 +152,9 @@ des mots, recalculer, arrêter. On peut aussi le déplacer.
 ./gradlew :core:test -Pplato.words=mots.png
 ./gradlew :core:test -Pplato.ocho=ocho.png
 ./gradlew :core:test -Pplato.dominoes=dominos.png
+./gradlew :core:test -Pplato.chess=echecs.png
 ```
+
+## Licences
+Stockfish est un programme à part, sous licence GPL v3, livré sans modification à côté de l'appli : son
+code source complet, sa licence et la façon de le compiler sont dans `third_party/stockfish/`.

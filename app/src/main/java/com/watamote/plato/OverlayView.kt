@@ -98,7 +98,7 @@ class BankDrawing(
 /** A word to draw with the finger: the middle of its tiles, in order. */
 class WordDrawing(val path: List<PointF>, val radius: Float)
 
-/** A card or a tile to take, and where to put it. */
+/** A card, a tile or a piece to take, and where to put it. */
 class PickDrawing(
     val from: RectF,
     /** Null when touching it is enough. */
@@ -106,7 +106,9 @@ class PickDrawing(
     /** Radius of the corners. */
     val corner: Float,
     /** What was recognized, to check it. */
-    val known: List<Known> = emptyList()
+    val known: List<Known> = emptyList(),
+    /** Both are squares of the same board: there is no room around them, and the arrow can go anywhere. */
+    val onBoard: Boolean = false
 ) {
     class Known(val area: RectF, val name: String)
 }
@@ -315,7 +317,7 @@ class OverlayView(context: Context) : View(context) {
     /** Around them, never on them: they must stay readable, for the player and for our detectors. */
     private fun drawPick(canvas: Canvas, p: PickDrawing) {
         fun frame(area: RectF, color: Paint) {
-            val margin = sp(3.5f)
+            val margin = if (p.onBoard) -sp(2.5f) else sp(3.5f)
             val around = RectF(area).apply { inset(-margin, -margin) }
             linkShadow.strokeWidth = sp(6.5f)
             color.strokeWidth = sp(4f)
@@ -324,7 +326,7 @@ class OverlayView(context: Context) : View(context) {
         }
         p.to?.let { to ->
             frame(to, wordLink)
-            drawArrow(canvas, p.from, to)
+            if (p.onBoard) drawMove(canvas, p.from, to) else drawLift(canvas, p.from, to)
         }
         frame(p.from, link)
         for (k in p.known) {
@@ -335,11 +337,25 @@ class OverlayView(context: Context) : View(context) {
     }
 
     /** From the top of something to the nearest side of something above it. */
-    private fun drawArrow(canvas: Canvas, from: RectF, to: RectF) {
+    private fun drawLift(canvas: Canvas, from: RectF, to: RectF) {
         val start = PointF(from.centerX(), from.top - sp(6f))
         val end = PointF(to.centerX(), to.bottom + sp(6f))
+        if (end.y <= start.y) drawArrow(canvas, start, end)
+    }
+
+    /** From a square to another one, without hiding what is on them. */
+    private fun drawMove(canvas: Canvas, from: RectF, to: RectF) {
+        val x = to.centerX() - from.centerX()
+        val y = to.centerY() - from.centerY()
+        val away = from.width() * 0.42f / hypot(x, y)
+        drawArrow(
+            canvas, PointF(from.centerX() + x * away, from.centerY() + y * away), PointF(to.centerX() - x * away, to.centerY() - y * away)
+        )
+    }
+
+    private fun drawArrow(canvas: Canvas, start: PointF, end: PointF) {
         val length = hypot(end.x - start.x, end.y - start.y)
-        if (end.y > start.y || length < sp(24f)) return
+        if (length < sp(24f)) return
         val angle = atan2(end.y - start.y, end.x - start.x)
         fun at(distance: Float, side: Float) = PointF(
             start.x + distance * cos(angle) - side * sin(angle), start.y + distance * sin(angle) + side * cos(angle)

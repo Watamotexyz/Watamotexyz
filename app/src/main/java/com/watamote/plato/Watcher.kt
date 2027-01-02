@@ -32,7 +32,9 @@ class Watcher(
     override var timing = ""
         private set
 
-    private val games = listOf(FourGame(this), BoxGame(this), GolfGame(this), WordGame(this), BankrollGame(this), OchoGame(this), DominoGame(this))
+    private val games = listOf(
+        FourGame(this), BoxGame(this), GolfGame(this), WordGame(this), BankrollGame(this), OchoGame(this), DominoGame(this), ChessGame(this)
+    )
     /** The one on screen, or the last one that was: the others are looked for after it. */
     @Volatile private var game: Game = games[0]
     private var mode = Mode.WAITING
@@ -94,6 +96,8 @@ class Watcher(
         worker.post(look)
         later { games.forEach { it.warmUp() } }
     }
+
+    fun close() = games.forEach { it.close() }
 
     private fun onImage(shownAt: Long) {
         if (isPaused) return

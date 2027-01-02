@@ -109,6 +109,9 @@ abstract class Game(protected val host: Host) {
     /** Before the first game, on another thread: nothing is slower than what was never done. */
     open fun warmUp() = Unit
 
+    /** When everything stops. */
+    open fun close() = Unit
+
     protected fun screen(p: Pt) = PointF(p.x * host.scale, p.y * host.scale)
 }
 
