@@ -7,7 +7,8 @@ import org.junit.Test
 
 class BankrollAdviserTest {
     private val facts = BankrollFacts()
-    private val adviser = BankrollAdviser(facts)
+    /** With enough time even when other tests are running: less of it leads to less bold advice. */
+    private val adviser = BankrollAdviser(facts, quickMs = 3000)
     private val none = IntArray(Bankroll.count)
 
     private fun square(name: String) = Bankroll.squares.indexOfFirst { it.name == name }

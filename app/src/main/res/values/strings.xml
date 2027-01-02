@@ -18,6 +18,11 @@
     <string name="golf_more">Un peu plus fort</string>
     <string name="words_language">Langue des mots</string>
     <string name="words_auto">Auto</string>
+    <string name="words_length">Mots à montrer d\'abord</string>
+    <string name="length_any">Points</string>
+    <string name="length_short">Rapides</string>
+    <string name="length_medium">Moyens</string>
+    <string name="length_long">Longs</string>
     <string name="show_detection">Montrer ce qui est détecté</string>
     <string name="next_word">Mot suivant</string>
     <string name="recompute">Recalculer</string>

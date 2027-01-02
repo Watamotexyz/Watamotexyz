@@ -12,6 +12,22 @@ import java.awt.geom.RoundRectangle2D
 import java.awt.image.BufferedImage
 import kotlin.math.abs
 
+/** Draws a character of [OpenSans], centered on [middle]. */
+internal fun Graphics2D.glyph(cells: FloatArray, middle: Float, y: Float, size: Float, color: Int) {
+    val low = cells.min()
+    val high = cells.max()
+    val rows = Ink.ROWS
+    val columns = cells.size / rows
+    val picture = BufferedImage(columns + 2, rows + 2, BufferedImage.TYPE_INT_ARGB)
+    for (r in 0 until rows + 2) for (c in 0 until columns + 2) {
+        val ink = if (r in 1..rows && c in 1..columns) (cells[(r - 1) * columns + c - 1] - low) / (high - low) else 0f
+        picture.setRGB(c, r, ((255 * ink).toInt() shl 24) or color)
+    }
+    val k = (size / rows).toDouble()
+    setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+    drawImage(picture, AffineTransform(k, 0.0, 0.0, k, middle - (columns / 2.0 + 1) * k, y - k), null)
+}
+
 /** Draws a game of Bankroll as it shows on a phone. Coordinates are those of a screen of 720 x 1640 pixels. */
 internal class BankrollPicture(
     val cash: IntArray, val worth: IntArray, val at: IntArray, val owner: IntArray, val rents: IntArray, val turns: Int,
@@ -123,27 +139,12 @@ internal class BankrollPicture(
                     fill(Rectangle2D.Float(at + 0.3f * digit, y + 0.22f * digit, 0.15f * digit, 0.6f * digit), color)
                 }
                 '(', ')' -> fill(Rectangle2D.Float(at + 0.12f * digit, y - 0.03f * digit, 0.18f * digit, 1.25f * digit), color)
-                '$' -> glyph(font[OpenSans.DOLLAR], at + 0.4f * digit, y - 0.07f * digit, 1.17f * digit, color)
-                else -> glyph(font[c - '0'], at + 0.4f * digit, y, digit, color)
+                '$' -> g.glyph(font[OpenSans.DOLLAR], at + 0.4f * digit, y - 0.07f * digit, 1.17f * digit, color)
+                else -> g.glyph(font[c - '0'], at + 0.4f * digit, y, digit, color)
             }
             at += digit * when (c) { ',' -> 0.4f; '(', ')' -> 0.47f; '-' -> 0.45f; else -> 0.8f }
         }
         return at
-    }
-
-    private fun glyph(cells: FloatArray, middle: Float, y: Float, size: Float, color: Int) {
-        val low = cells.min()
-        val high = cells.max()
-        val rows = Ink.ROWS
-        val columns = cells.size / rows
-        val picture = BufferedImage(columns + 2, rows + 2, BufferedImage.TYPE_INT_ARGB)
-        for (r in 0 until rows + 2) for (c in 0 until columns + 2) {
-            val ink = if (r in 1..rows && c in 1..columns) (cells[(r - 1) * columns + c - 1] - low) / (high - low) else 0f
-            picture.setRGB(c, r, ((255 * ink).toInt() shl 24) or color)
-        }
-        val k = (size / rows).toDouble()
-        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
-        g.drawImage(picture, AffineTransform(k, 0.0, 0.0, k, middle - (columns / 2.0 + 1) * k, y - k), null)
     }
 
     companion object {

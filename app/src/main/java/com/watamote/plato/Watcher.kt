@@ -71,7 +71,7 @@ class Watcher(
                 mode == Mode.WAITING -> waitForGame()
                 mode != Mode.PLAYING -> Unit
                 !isOn(game) -> reset()
-                hasNewSettings -> recompute()
+                hasNewSettings -> reset()
                 else -> game.follow(Sight(capture))
             }
         }

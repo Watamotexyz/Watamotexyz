@@ -67,7 +67,8 @@ class BoxBrain(val layout: BoxLayout, start: (() -> Unit) -> Unit) {
     private var last: Pair<BoxBoard, BoxAdvice>? = null
 
     fun advise(board: BoxBoard, budgetMs: Long): BoxAdvice? {
-        val known = last?.takeIf { it.first == board }?.second ?: next[board]
+        // Once given, an advice does not change.
+        val known = last?.takeIf { it.first.drawn == board.drawn }?.second ?: next[board]
         if (known == null) next.stop()
         return (known ?: solver.advise(lines(board), board.lead, Budget.ofMillis(budgetMs)))?.also { last = board to it }
     }

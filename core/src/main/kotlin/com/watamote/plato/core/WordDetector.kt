@@ -99,14 +99,15 @@ object WordDetector {
         above.count { p -> gap(f.near(c.x + p.x * grid.radius, c.y + p.y * grid.radius), look.faces[it]) > 40 } >= 3
     }
 
-    /** Whether the letters are the ones of [look]; there is no need for all of them to be visible. */
+    /** How many tiles, among those that are not [lit], do not have the letter of [look]. */
+    fun changed(f: Frame, grid: WordGrid, look: Look, lit: List<Int>) = (0 until grid.size).count { tile ->
+        tile !in lit && shades(f, grid, tile, look.faces[tile]).let { now -> now.indices.sumOf { abs(now[it] - look.shades[tile][it]).toDouble() } / now.size > 0.2 }
+    }
+
+    /** Whether the letters are the ones of [look], with nothing over them. */
     fun isSame(f: Frame, grid: WordGrid, look: Look): Boolean {
         val lit = lit(f, grid, look)
-        if (lit.size > grid.size / 2) return false
-        val changed = (0 until grid.size).count { tile ->
-            tile !in lit && shades(f, grid, tile, look.faces[tile]).let { now -> now.indices.sumOf { abs(now[it] - look.shades[tile][it]).toDouble() } / now.size > 0.2 }
-        }
-        return changed <= 2
+        return lit.size <= grid.size / 2 && changed(f, grid, look, lit) <= 2
     }
 
     /**

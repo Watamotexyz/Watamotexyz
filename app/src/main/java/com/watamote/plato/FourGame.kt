@@ -61,7 +61,11 @@ class FourGame(host: Host) : Game(host) {
         }
         troubleSince = 0
         if (now != before) boardSince = sight.time
+        // The header can be late: I just played, and they did not yet.
+        val last = shown
+        val isTheirs = last != null && now != last && now.theirs == last.theirs && now.mine and last.mine == last.mine
         val pause = when {
+            isTheirs -> LATE_MS
             // The ring says that their last piece has landed.
             FourDetector.lastPiece(frame, found) != null -> 0
             // Their first one may be on its way.
@@ -163,6 +167,7 @@ class FourGame(host: Host) : Game(host) {
         const val TROUBLE_MS = 4000L
         const val STILL_MS = 120L
         const val EMPTY_MS = 300L
+        const val LATE_MS = 4000L
         const val OVER_MS = 100L
     }
 }

@@ -10,6 +10,7 @@ import com.watamote.plato.core.BoxLayout
 import com.watamote.plato.core.BoxMove
 import com.watamote.plato.core.BoxOutlook
 import com.watamote.plato.core.BoxReading
+import com.watamote.plato.core.BoxTurns
 import com.watamote.plato.core.Frame
 
 /** Dots and boxes, "petits carrés": whoever closes a box gets it and plays again. */
@@ -27,6 +28,8 @@ class BoxGame(host: Host) : Game(host) {
     /** The one that [advice] is about. */
     private var shown: BoxBoard? = null
     private var advice: BoxAdvice? = null
+    /** The lines of the last board where it was my turn for sure: see [BoxTurns]. */
+    private var mine: Set<Int>? = null
     private var overSince = 0L
     /** Another board than [shown], if that is true. */
     private var other: BoxBoard? = null
@@ -52,18 +55,29 @@ class BoxGame(host: Host) : Game(host) {
         val frame = sight.frame ?: return Look.ABSENT
         val found = BoxDetector.findGrid(frame, grid) ?: return Look.ABSENT
         grid = found
-        val now = BoxDetector.read(frame, found, turn)
+        val seen = BoxDetector.read(frame, found, turn)
+        val scores = sight.sharp(Area(0, 0, frame.width, turn.y.toInt()))?.let { BoxDetector.scores(it, turn, host.scale) }
+        val isRight = scores == null || scores.mine + scores.theirs == BoxDetector.closed(found.layout, seen.board.drawn)
+        val now = if (scores == null || !isRight) seen else BoxReading(seen.board.copy(lead = scores.mine - scores.theirs), seen.isSure)
         if (now.board != reading?.board) readingSince = sight.time
         reading = now
-        // A line that is hard to tell from the background stays so: this is the best guess.
-        return if (sight.time - readingSince >= if (now.isSure) SURE_MS else UNSURE_MS) Look.READY else Look.MOVING
+        val isMine = mine?.let { BoxTurns.isMine(found.layout, it, now.board.drawn) }
+        val wait = when {
+            // I just played, or their line does not show yet.
+            isMine == false -> LATE_MS
+            // A line that is hard to tell from the background stays so: this is the best guess.
+            !now.isSure || !isRight -> UNSURE_MS
+            isMine == null -> FIRST_MS
+            else -> SURE_MS
+        }
+        return if (sight.time - readingSince >= wait) Look.READY else Look.MOVING
     }
 
     override fun think(asked: Boolean) {
         val layout = grid?.layout ?: return host.rest()
         val now = reading?.board ?: return host.rest()
         if (brain.layout.columns != layout.columns || brain.layout.rows != layout.rows) brain = BoxBrain(layout, host::later)
-        val best = brain.advise(now, BUDGET_MS) ?: return host.rest()
+        val best = brain.advise(now, if (layout.lines - now.drawn.size in DECISIVE) LONG_BUDGET_MS else BUDGET_MS) ?: return host.rest()
         host.present(this) { show(now, best) }
     }
 
@@ -73,6 +87,7 @@ class BoxGame(host: Host) : Game(host) {
         overSince = 0
         presence.start()
         shown = now
+        mine = now.drawn
         advice = best
         draw(now, best)
         brain.expect(now, best)
@@ -101,8 +116,8 @@ class BoxGame(host: Host) : Game(host) {
         val sure = a.outlook == BoxOutlook.WIN
         return when (a.move) {
             BoxMove.TAKE -> "Ferme $boxes !" to "Et on rejoue"
-            BoxMove.LEAVE -> "Trace ici, ne les ferme pas" to
-                "Je lui laisse $boxes : il devra ouvrir les suivants"
+            BoxMove.LEAVE -> "Trace ici et laisse-lui $boxes" to
+                "Ne les ferme pas : il devra t'ouvrir les suivants"
             BoxMove.SAFE -> "Trace ici" to
                 if (sure) "Victoire assurée si tu suis tous mes traits" else "Ça ne lui donne aucun carré"
             BoxMove.GIVE -> "Trace ici" to
@@ -129,11 +144,14 @@ class BoxGame(host: Host) : Game(host) {
         if (presence.isGone(isThere, sight.time)) return host.reset()
         if (!isThere) return
         val now = BoxDetector.read(frame, g, turn).board
-        if (now != before && now != mirage) {
+        if (now.drawn != before.drawn && now.drawn != mirage?.drawn) {
             // Our own drawing is over the board: a line that is hard to see can come and go.
-            if (now != other) otherSince = sight.time
+            if (now.drawn != other?.drawn) otherSince = sight.time
             other = now
-            if (a.line in now.drawn || sight.time - otherSince >= OTHER_MS) played()
+            val isPlayed = a.line in now.drawn
+            // Lines are never taken away: this is more likely to be a mistake than another game.
+            val wait = if (now.drawn.containsAll(before.drawn)) OTHER_MS else ODD_MS
+            if (isPlayed || sight.time - otherSince >= wait) played()
         } else other = null
     }
 
@@ -145,9 +163,17 @@ class BoxGame(host: Host) : Game(host) {
 
     private companion object {
         const val BUDGET_MS = 700L
+        /** With that many lines left, the winner is about to be known: a little more time often tells who. */
+        val DECISIVE = 34..46
+        const val LONG_BUDGET_MS = 1800L
         const val SURE_MS = 60L
-        const val UNSURE_MS = 700L
+        /** Nothing is known yet of this game: a line may still be about to show. */
+        const val FIRST_MS = 400L
+        const val UNSURE_MS = 900L
+        /** When the lines say that it is not my turn, and the header that it is. */
+        const val LATE_MS = 4000L
         const val OTHER_MS = 250L
+        const val ODD_MS = 1500L
         const val OVER_MS = 100L
     }
 }

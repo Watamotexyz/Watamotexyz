@@ -97,7 +97,7 @@ class BankrollAdvice(
 }
 
 /** Decides what to do in a game of Bankroll. */
-class BankrollAdviser(private val facts: BankrollFacts) {
+class BankrollAdviser(private val facts: BankrollFacts, private val quickMs: Long = QUICK_MS) {
     private val solver = BankrollSolver(facts)
 
     /** Buy the city where I am, or not? */
@@ -130,10 +130,10 @@ class BankrollAdviser(private val facts: BankrollFacts) {
 
     /** Before rolling: build or sell something first? And what can happen then. */
     fun roll(state: BankrollState, budget: Budget): BankrollAdvice {
-        val choices = solver.compare(state, solver.beforeRolling(state), budget.part(QUICK_MS))
+        val choices = solver.compare(state, solver.beforeRolling(state), budget.part(quickMs))
         val roll = choices.first { it.action == BankrollAction.Roll }
         val best = clearlyBest(choices, BankrollAction.Roll, SMALL)
-        val landings = (1..6).map { landing(state, it, budget.part(QUICK_MS / 3)) }
+        val landings = (1..6).map { landing(state, it, budget.part(quickMs / 3)) }
         return BankrollAdvice(best.action, best.chance, roll.chance.takeIf { best !== roll }, null, landings)
     }
 

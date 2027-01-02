@@ -8,7 +8,9 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
+import com.google.android.material.button.MaterialButtonToggleGroup
 import com.watamote.plato.core.WordLanguage
+import com.watamote.plato.core.WordLength
 import com.watamote.plato.databinding.PanelBinding
 
 /** The menu of the round button: what to help with, and the settings of the games. It covers the whole screen. */
@@ -53,14 +55,10 @@ class PanelView(
         views.golfLess.setOnClickListener { changeGolf(-GOLF_STEP) }
         views.golfMore.setOnClickListener { changeGolf(GOLF_STEP) }
 
-        val languages = mapOf(views.wordsAuto.id to null, views.wordsFrench.id to WordLanguage.FRENCH, views.wordsEnglish.id to WordLanguage.ENGLISH)
-        views.words.check(languages.entries.first { it.value == options.wordLanguage }.key)
-        views.words.addOnButtonCheckedListener { _, id, isChecked ->
-            if (isChecked) {
-                options.wordLanguage = languages[id]
-                onAction(Action.SETTINGS)
-            }
-        }
+        choose(views.words, mapOf(views.wordsAuto.id to null, views.wordsFrench.id to WordLanguage.FRENCH, views.wordsEnglish.id to WordLanguage.ENGLISH),
+            options.wordLanguage) { options.wordLanguage = it }
+        choose(views.lengths, mapOf(views.lengthAny.id to null, views.lengthShort.id to WordLength.SHORT, views.lengthMedium.id to WordLength.MEDIUM,
+            views.lengthLong.id to WordLength.LONG), options.wordLength) { options.wordLength = it }
 
         views.detection.isChecked = state.showsDetection
         views.detection.setOnCheckedChangeListener { _, _ -> onAction(Action.SWITCH_DETECTION) }
@@ -69,6 +67,16 @@ class PanelView(
         views.skip.setOnClickListener { finish(Action.SKIP) }
         views.recompute.setOnClickListener { finish(Action.RECOMPUTE) }
         views.stop.setOnClickListener { finish(Action.STOP) }
+    }
+
+    /** One of several buttons, each with what it stands for. */
+    private fun <T> choose(group: MaterialButtonToggleGroup, values: Map<Int, T>, now: T, set: (T) -> Unit) {
+        group.check(values.entries.first { it.value == now }.key)
+        group.addOnButtonCheckedListener { _, id, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            set(values.getValue(id))
+            onAction(Action.SETTINGS)
+        }
     }
 
     private fun finish(action: Action) {

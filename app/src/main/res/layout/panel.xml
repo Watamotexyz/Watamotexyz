@@ -168,6 +168,51 @@
                     </com.google.android.material.button.MaterialButtonToggleGroup>
                 </LinearLayout>
 
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="@string/words_length"
+                    android:textColor="@color/text"
+                    android:textSize="16sp" />
+
+                <com.google.android.material.button.MaterialButtonToggleGroup
+                    android:id="@+id/lengths"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="4dp"
+                    app:selectionRequired="true"
+                    app:singleSelection="true">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/length_any"
+                        style="@style/Choice"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="@string/length_any" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/length_short"
+                        style="@style/Choice"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="@string/length_short" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/length_medium"
+                        style="@style/Choice"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="@string/length_medium" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/length_long"
+                        style="@style/Choice"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="@string/length_long" />
+                </com.google.android.material.button.MaterialButtonToggleGroup>
+
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/detection"
                     android:layout_width="match_parent"

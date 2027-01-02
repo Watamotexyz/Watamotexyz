@@ -2,8 +2,9 @@ package com.watamote.plato
 
 import android.content.Context
 import com.watamote.plato.core.WordLanguage
+import com.watamote.plato.core.WordLength
 
-/** What the user chose, shared by the main screen and the menu shown above the game. */
+/** What the user chose, in the menu of the portal. */
 class Options(context: Context) {
     private val saved = context.getSharedPreferences("options", Context.MODE_PRIVATE)
 
@@ -26,6 +27,11 @@ class Options(context: Context) {
     var lastWordLanguage: WordLanguage
         get() = language("last_word_language") ?: WordLanguage.FRENCH
         set(value) = saved.edit().putString("last_word_language", value.name).apply()
+
+    /** The words to show first; null for those that bring the most points. */
+    var wordLength: WordLength?
+        get() = saved.getString("word_length", null)?.let { name -> WordLength.entries.find { it.name == name } }
+        set(value) = saved.edit().putString("word_length", value?.name).apply()
 
     private fun language(key: String) = saved.getString(key, null)?.let { name -> WordLanguage.entries.find { it.name == name } }
 

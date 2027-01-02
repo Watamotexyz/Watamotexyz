@@ -35,6 +35,9 @@ class BoxGrid(val columns: Int, val rows: Int, val left: Float, val top: Float, 
  */
 data class BoxBoard(val drawn: Set<Int>, val lead: Int)
 
+/** How many boxes each player has, as the header says. */
+class BoxScores(val mine: Int, val theirs: Int)
+
 /**
  * @param isSure false while something moves over the board, or when a line is hard to tell from what
  * is behind it: another look may say better
@@ -200,9 +203,9 @@ object BoxDetector {
      * @param turn tells which side of the header is mine; each player's color is shown there.
      */
     fun read(f: Frame, g: BoxGrid, turn: Turn): BoxReading {
-        val side = if (turn.x > f.width / 2f) 1 else -1
-        val mine = playerColor(f, turn.x + side * 18.25f, turn.y)
-        val theirs = playerColor(f, f.width - turn.x - side * 18.25f, turn.y)
+        val (myDisk, theirDisk) = disks(turn, f.width.toFloat())
+        val mine = playerColor(f, myDisk, turn.y)
+        val theirs = playerColor(f, theirDisk, turn.y)
         val lines = Lines(f, g, listOfNotNull(mine, theirs))
         val drawn = lines.solve()
 
@@ -214,6 +217,37 @@ object BoxDetector {
         }
         return BoxReading(BoxBoard(drawn.indices.filterTo(HashSet()) { drawn[it] }, lead), lines.isSure(drawn))
     }
+
+    /** Where the scores are in the header: mine, then the other one. */
+    private fun disks(turn: Turn, width: Float): Pair<Float, Float> {
+        val x = turn.x + if (turn.x > width / 2) 18.25f else -18.25f
+        return x to width - x
+    }
+
+    /**
+     * Reads both scores: that is safer than the colors of the boxes, which a skin can change.
+     * @param f the top of the screen with every pixel, [scale] times bigger than where [turn] was found
+     */
+    fun scores(f: Frame, turn: Turn, scale: Float): BoxScores? {
+        fun read(x: Float): Int? {
+            val cx = x * scale
+            val cy = (turn.y - 31) * scale
+            // The color of the disk, above the number.
+            val disk = f.at(cx.toInt(), (cy - 7.5f * scale).toInt())
+            val area = Area((cx - 11 * scale).toInt(), (cy - 7 * scale).toInt(), (cx + 11 * scale).toInt(), (cy + 7 * scale).toInt())
+            val room = gap(disk, WHITE)
+            if (room < 90) return null
+            val darkest = minOf(disk.red, disk.green, disk.blue) - 20
+            return NumberReader.read(f, area, 8.7f * scale, OpenSans.SEMI_BOLD) { c ->
+                if (minOf(c.red, c.green, c.blue) < darkest) 0f else (1 - gap(c, WHITE) / room.toFloat()).coerceIn(0f, 1f)
+            }.singleOrNull()?.takeIf { !it.isMoney }?.value
+        }
+        val (mine, theirs) = disks(turn, f.width / scale)
+        return BoxScores(read(mine) ?: return null, read(theirs) ?: return null)
+    }
+
+    /** How many boxes have their four lines. */
+    fun closed(layout: BoxLayout, drawn: Set<Int>) = layout.around.count { lines -> lines.all { it in drawn } }
 
     private fun BooleanArray.isClosed(g: BoxGrid, box: Int): Boolean {
         for (line in g.layout.around[box]) if (!this[line]) return false
@@ -457,6 +491,7 @@ object BoxDetector {
 
     private fun hueGap(a: Int, b: Int) = abs(hue(a) - hue(b)).let { minOf(it, 360f - it) }
 
+    private val WHITE = argb(255, 255, 255)
     private const val DIRECTIONS = 16
     private const val FULL_CIRCLE = DIRECTIONS * 7 / 8
     private val COS = FloatArray(DIRECTIONS) { cos(it * 2 * PI / DIRECTIONS).toFloat() }

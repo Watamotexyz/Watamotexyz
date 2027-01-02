@@ -15,8 +15,21 @@ class FoundWord(val text: String, val path: List<Int>, val points: Int, val isSu
     override fun toString() = text
 }
 
-/** Finds the words, and in which order to play them: the round is too short for all of them. */
-class WordSolver(private val board: WordBoard, private val dictionary: WordDictionary) {
+/** Which words the player wants first. */
+enum class WordLength {
+    /** Four letters at most, or as few as the game allows. */
+    SHORT,
+    /** Five or six letters. */
+    MEDIUM,
+    /** The longest ones. */
+    LONG
+}
+
+/**
+ * Finds the words, and in which order to play them: the round is too short for all of them.
+ * @param done those that were played already
+ */
+class WordSolver(private val board: WordBoard, private val dictionary: WordDictionary, done: Set<String> = emptySet()) {
     private val n = board.columns
     private val found = HashMap<String, FoundWord>()
     private val left = ArrayList<FoundWord>()
@@ -28,7 +41,7 @@ class WordSolver(private val board: WordBoard, private val dictionary: WordDicti
     init {
         val path = ArrayList<Int>()
         for (tile in board.tiles.indices) search(tile, dictionary.start, "", path)
-        left.addAll(found.values)
+        found.values.filterTo(left) { it.text !in done }
     }
 
     private fun search(tile: Int, from: Int, before: String, path: ArrayList<Int>) {
@@ -63,10 +76,31 @@ class WordSolver(private val board: WordBoard, private val dictionary: WordDicti
         return time
     }
 
-    /** The word that brings the most for the time it takes. [after] is the last one that was played. */
-    fun next(after: FoundWord?): FoundWord? = left.maxByOrNull { word ->
+    /**
+     * The word that brings the most for the time it takes.
+     * @param after the last one that was played
+     * @param length those that come first; the others follow when there are none left
+     */
+    fun next(after: FoundWord?, length: WordLength? = null): FoundWord? = left.minWithOrNull(
+        // On the same tiles it would look like the same word, for the player and for [WordTrace].
+        compareBy<FoundWord> { it in postponed }.thenBy { after != null && isAlike(it.path, after.path) }
+            .thenBy { distance(it, length) }.thenByDescending { value(it, after) }
+    )
+
+    private fun isAlike(a: List<Int>, b: List<Int>) = a.containsAll(b) || b.containsAll(a)
+
+    /** Points by second. */
+    private fun value(word: FoundWord, after: FoundWord?): Float {
         val start = if (after == null) 0f else 0.08f * distance(after.path.last(), word.path.first())
-        word.points * (if (word in postponed) 0.001f else if (word.isSure) 1f else RARE) / (0.8f + start + effort(word.path))
+        return word.points * (if (word.isSure) 1f else RARE) / (0.8f + start + effort(word.path))
+    }
+
+    /** How many letters away from what the player wants. */
+    private fun distance(word: FoundWord, length: WordLength?) = when (length) {
+        null -> 0
+        WordLength.SHORT -> (word.text.length - maxOf(4, board.minLetters)).coerceAtLeast(0)
+        WordLength.MEDIUM -> word.text.length.let { maxOf(5 - it, it - 6, 0) }
+        WordLength.LONG -> -word.text.length
     }
 
     fun remove(word: FoundWord) {
@@ -78,12 +112,17 @@ class WordSolver(private val board: WordBoard, private val dictionary: WordDicti
         postponed.add(word)
     }
 
-    /** The word that was drawn by going through these tiles, if it was not played yet. */
-    fun drawn(tiles: List<Int>): FoundWord? {
-        if (tiles.isEmpty()) return null
+    /**
+     * The words that may have been drawn by going through these tiles, if they were not played yet.
+     * @param tiles the first ones are right, but those that were seen at the same time can be in another order
+     */
+    fun drawn(tiles: List<Int>): List<FoundWord> {
+        if (tiles.size < 2) return emptyList()
+        // The same word can also be written with other tiles.
+        val text = tiles.joinToString("") { board.tiles[it] }
+        left.firstOrNull { it.text == text }?.let { return listOf(it) }
         val all = tiles.toSet()
-        val word = left.filter { it.path.size == all.size && it.path[0] == tiles[0] && all.containsAll(it.path) }
-        return word.firstOrNull { it.path == tiles } ?: word.singleOrNull()
+        return left.filter { it.path.size == all.size && it.path[0] == tiles[0] && all.containsAll(it.path) }
     }
 
     companion object {

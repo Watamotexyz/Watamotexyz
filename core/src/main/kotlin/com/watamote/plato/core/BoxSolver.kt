@@ -220,7 +220,7 @@ class BoxSolver(val layout: BoxLayout) {
 
     private companion object {
         /** Lines left from which it is worth trying to work out the game. */
-        const val MAX_SOLVABLE = 43
+        const val MAX_SOLVABLE = 46
         const val LONGEST_MS = 3_600_000L
     }
 }

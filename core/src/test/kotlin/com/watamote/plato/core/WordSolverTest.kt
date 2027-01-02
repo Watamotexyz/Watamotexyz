@@ -65,14 +65,31 @@ class WordSolverTest {
     }
 
     @Test
+    fun startsWithTheLengthThatIsWanted() {
+        fun lengths(length: WordLength): List<Int> {
+            val solver = WordSolver(timeline, english)
+            val played = ArrayList<FoundWord>()
+            while (true) played.add((solver.next(played.lastOrNull(), length) ?: break).also(solver::remove))
+            return played.map { it.text.length }
+        }
+        val all = WordSolver(timeline, english).words.map { it.text.length }
+        for ((length, wanted) in listOf(WordLength.SHORT to 3..4, WordLength.MEDIUM to 5..6)) {
+            val played = lengths(length)
+            assertEquals(all.sorted(), played.sorted())
+            assertTrue(played.take(all.count { it in wanted }).all { it in wanted })
+        }
+        assertEquals(all.sortedDescending(), lengths(WordLength.LONG))
+    }
+
+    @Test
     fun recognizesWhatWasDrawn() {
         val solver = WordSolver(puttis, french)
-        assertEquals("UNIT", solver.drawn(listOf(1, 2, 3, 6))?.text)
-        assertNull(solver.drawn(listOf(1, 2, 3)))
+        assertEquals("UNIT", solver.drawn(listOf(1, 2, 3, 6)).single().text)
+        assertTrue(solver.drawn(listOf(1, 2, 3)).isEmpty())
         val word = solver.next(null)!!
         solver.postpone(word)
         assertFalse(solver.next(null) == word)
         solver.remove(word)
-        assertNull(solver.drawn(word.path))
+        assertTrue(solver.drawn(word.path).isEmpty())
     }
 }

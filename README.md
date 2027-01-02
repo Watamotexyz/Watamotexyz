@@ -18,7 +18,9 @@ suis les conseils et tu gagnes. Si l'adversaire commence et ne se trompe jamais,
 peut éviter la défaite.
 
 ### Petits carrés (points à relier)
-- lit les traits, les carrés fermés et à qui est le tour ;
+- lit les traits, les carrés fermés, les deux scores et à qui est le tour ; les traits servent à
+  vérifier le tour, car Plato l'affiche un peu en retard : un seul conseil par tour ;
+- calcule la partie jusqu'au bout dès qu'il reste environ 40 traits ;
 - tient compte du tour supplémentaire quand on ferme un carré ;
 - indique le trait à tracer : ne rien donner tant que c'est possible, tout prendre, ou laisser
   exprès deux carrés pour récupérer la suite.
@@ -54,7 +56,11 @@ victoire au plus riche quand les tours sont finis. Les loyers lus à l'écran re
   partie : mots anglais si l'écran est en anglais, français s'il est en français ;
 - montre le chemin à tracer : départ en vert, flèches et numéros, du mot qui rapporte le plus pour
   le temps qu'il prend jusqu'aux plus petits ;
-- passe au mot suivant dès que le doigt a fini le mot ; un appui long sur le portail saute un mot.
+- réglage « Mots à montrer d'abord » : ceux qui rapportent le plus, les rapides (3-4 lettres), les
+  moyens (5-6) ou les plus longs ;
+- passe au mot suivant dès que le doigt touche la dernière lettre ; un appui long sur le portail saute
+  un mot ;
+- retient tous les mots faits pendant la manche, même ceux trouvés sans l'aide : ils ne reviennent pas.
 
 Plato ne dit pas quel dictionnaire il utilise : un mot conseillé peut être refusé, surtout ceux
 marqués « mot rare », que toutes les listes n'ont pas. Listes utilisées : ENABLE (domaine public) et
@@ -78,9 +84,9 @@ des mots, recalculer, arrêter. On peut aussi le déplacer.
   - `AimReader`, `StrengthReader`, `ArrowScale` : la visée du joueur
   - `RollTrack`, `PowerModel` : ce que chaque coup apprend sur la force
   - `FourDetector`, `FourSolver`, `FourProof`, `FourLookAhead`, `FourBook` : Puissance 4
-  - `BoxDetector`, `BoxSolver` : petits carrés
+  - `BoxDetector`, `BoxTurns`, `BoxSolver` : petits carrés
   - `BankrollDetector`, `NumberReader`, `BankrollSolver`, `BankrollAdviser` : Bankroll
-  - `WordDetector`, `WordDictionary`, `WordSolver` : boîte à mots
+  - `WordDetector`, `WordDictionary`, `WordSolver`, `WordTrace` : boîte à mots
   - `Brains`, `Budget` : calcul sur tous les cœurs du téléphone, en temps limité
 - `app/` : capture d'écran (`ScreenCapture`), affichage (`Overlay`, `OverlayView`), portail et menu
   (`BubbleView`, `PanelView`), suivi de la partie (`Watcher`), un fichier par jeu (`FourGame`,

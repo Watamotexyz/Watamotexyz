@@ -6,6 +6,10 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.awt.Color
+import java.awt.RenderingHints
+import java.awt.geom.Ellipse2D
+import java.awt.image.BufferedImage
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -239,6 +243,31 @@ class BoxDetectorTest {
                 val reading = BoxDetector.read(frame, found, Turn(null, 252f, 131f))
                 assertEquals("$paint $fill $share", position.board.drawn, reading.board.drawn)
             }
+        }
+    }
+
+    /** At the sizes of a few phones, with the colors of a few skins. */
+    @Test
+    fun readsTheScores() {
+        val colors = listOf(argb(245, 105, 118) to argb(102, 207, 255), argb(60, 160, 70) to argb(240, 170, 30), argb(90, 60, 200) to argb(30, 30, 40))
+        for (width in listOf(720, 1080, 1220)) for ((mine, theirs) in colors) for ((a, b) in listOf(0 to 0, 1 to 7, 12 to 9, 4 to 21, 18 to 3)) {
+            val scale = width / 360f
+            val image = BufferedImage(width, (130 * scale).toInt(), BufferedImage.TYPE_INT_RGB)
+            val g = image.createGraphics()
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+            g.scale(scale.toDouble(), scale.toDouble())
+            g.color = Color.WHITE
+            g.fillRect(0, 0, 360, 130)
+            // My avatar is on the right this time.
+            for ((x, color, score) in listOf(Triple(270f, mine, a), Triple(90f, theirs, b))) {
+                g.color = Color(color)
+                g.fill(Ellipse2D.Float(x - 14, 84.5f, 28f, 28f))
+                val digits = score.toString()
+                digits.forEachIndexed { i, c -> g.glyph(OpenSans.SEMI_BOLD[c - '0'], x + (i - (digits.length - 1) / 2f) * 7.2f, 94.5f, 8.7f, 0xffffff) }
+            }
+            val f = Frame(width, image.height, image.getRGB(0, 0, width, image.height, null, 0, width))
+            val scores = BoxDetector.scores(f, Turn(null, 252f, 129.5f), scale)
+            assertEquals("$width wide", a to b, scores?.let { it.mine to it.theirs })
         }
     }
 
