@@ -37,6 +37,7 @@ class WordGame(host: Host) : Game(host) {
     private var coveredSince = 0L
 
     override val pace = 25L
+    override val hasTurns get() = false
 
     override val area get() = grid?.let { Area(0, top(it), Frame.WORK_WIDTH, bottom(it)) }
 

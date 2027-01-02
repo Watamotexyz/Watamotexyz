@@ -38,6 +38,8 @@ class OverlayContent(
     val pick: PickDrawing? = null,
     val pool: PoolDrawing? = null,
     val spell: SpellDrawing? = null,
+    val bay: BayDrawing? = null,
+    val lane: LaneDrawing? = null,
     val debug: Bitmap? = null,
     val debugScale: Float = 1f,
     /** Small lines at the bottom, to check what was measured. */
@@ -116,6 +118,8 @@ class PickDrawing(
     val to: RectF? = null,
     /** Radius of the corners. */
     val corner: Float,
+    /** Where it has to go on the way. */
+    val stops: List<RectF> = emptyList(),
     /** What was recognized, to check it. */
     val known: List<Known> = emptyList(),
     /** Both are squares of the same board: there is no room around them, and the arrow can go anywhere. */
@@ -144,6 +148,18 @@ class PoolDrawing(
     /** Balls as they were recognized, to check them. */
     val known: List<Pair<PointF, String>>
 )
+
+/** A bubble to shoot: its way, and where it ends. */
+class BayDrawing(
+    val way: List<PointF>,
+    /** Far on the straight part, to aim at it. */
+    val aim: PointF,
+    val radius: Float,
+    val good: Boolean
+)
+
+/** Where to slide the ball, and how big it is at both ends. */
+class LaneDrawing(val from: PointF, val radius: Float, val to: PointF, val endRadius: Float)
 
 class OverlayView(context: Context) : View(context) {
 
@@ -222,6 +238,8 @@ class OverlayView(context: Context) : View(context) {
         c.pick?.let { drawPick(canvas, it) }
         c.pool?.let { drawPool(canvas, it) }
         c.spell?.let { drawSpell(canvas, it) }
+        c.bay?.let { drawBay(canvas, it) }
+        c.lane?.let { drawLane(canvas, it) }
         for ((i, note) in c.notes.asReversed().withIndex()) {
             drawNote(canvas, centerX, location[1] + height - sp(70f + 15f * i), note)
         }
@@ -348,6 +366,68 @@ class OverlayView(context: Context) : View(context) {
         label.textSize = sp(13f)
     }
 
+    private fun drawLane(canvas: Canvas, l: LaneDrawing) {
+        val length = hypot(l.to.x - l.from.x, l.to.y - l.from.y)
+        val angle = atan2(l.to.y - l.from.y, l.to.x - l.from.x)
+        // It gets smaller with the distance, like everything else there.
+        fun at(way: Float, side: Float): PointF {
+            val width = (l.radius + (l.endRadius - l.radius) * way) * side
+            return PointF(l.from.x + way * length * cos(angle) - width * sin(angle), l.from.y + way * length * sin(angle) + width * cos(angle))
+        }
+        val start = l.radius * 1.15f / length
+        val end = 1 - l.endRadius * 1.1f / length
+        val strip = pathOf(listOf(at(start, -0.34f), at(end, -0.34f), at(end, 0.34f), at(start, 0.34f))).apply { close() }
+        canvas.drawPath(strip, fill(Color.argb(95, 50, 255, 80)))
+        canvas.drawPath(strip, stroke(green, 3f))
+        // Arrows on the way, closer to each other further away.
+        var way = start + 0.05f
+        while (way < end - 0.02f) {
+            val size = 0.22f * (l.radius + (l.endRadius - l.radius) * way) / length
+            val arrow = pathOf(listOf(at(way, -0.24f), at(way + size, 0f), at(way, 0.24f)))
+            canvas.drawPath(arrow, stroke(Color.WHITE, maxOf(2.5f, 0.09f * (l.radius + (l.endRadius - l.radius) * way))))
+            way += 4.5f * size
+        }
+        ballRing.strokeWidth = 5f
+        canvas.drawCircle(l.from.x, l.from.y, l.radius * 1.1f, ballRing)
+        targetShadow.strokeWidth = 7f
+        target.strokeWidth = 4f
+        canvas.drawCircle(l.to.x, l.to.y, l.endRadius, targetShadow)
+        canvas.drawCircle(l.to.x, l.to.y, l.endRadius, target)
+        targetShadow.strokeWidth = 11f
+        target.strokeWidth = 6f
+    }
+
+    /**
+     * The dots that the game shows have to be between two lines, and its ghost in the ring. No bright
+     * colors: BayDetector would take them for bubbles.
+     */
+    private fun drawBay(canvas: Canvas, b: BayDrawing) {
+        val r = b.radius
+        val color = if (b.good) Color.rgb(170, 255, 190) else Color.rgb(245, 245, 255)
+        // From above the slingshot to the edge of the last place.
+        val start = b.way[0]
+        val first = b.way[1]
+        val length = hypot(first.x - start.x, first.y - start.y)
+        val from = PointF(start.x + (first.x - start.x) * 1.5f * r / length, start.y + (first.y - start.y) * 1.5f * r / length)
+        val before = b.way[b.way.size - 2]
+        val last = b.way.last()
+        val rest = hypot(last.x - before.x, last.y - before.y)
+        val end = PointF(last.x + (before.x - last.x) * r / rest, last.y + (before.y - last.y) * r / rest)
+        val line = pathOf(listOf(from) + b.way.subList(1, b.way.size - 1) + end)
+        fun side(paint: Paint, width: Float) = paint.apply { strokeWidth = width }
+        canvas.drawPath(line, side(stroke(Color.argb(150, 14, 24, 50), 1f), r * 0.86f))
+        canvas.drawPath(line, side(stroke(color, 1f), r * 0.66f))
+        canvas.drawPath(line, side(stroke(Color.rgb(74, 96, 128), 1f), r * 0.48f))
+        linkShadow.strokeWidth = r * 0.36f
+        canvas.drawCircle(last.x, last.y, r * 0.95f, linkShadow)
+        canvas.drawCircle(last.x, last.y, r * 0.95f, stroke(color, r * 0.2f))
+        // Where to put the finger.
+        linkShadow.strokeWidth = r * 0.34f
+        canvas.drawCircle(b.aim.x, b.aim.y, r * 0.6f, linkShadow)
+        canvas.drawCircle(b.aim.x, b.aim.y, r * 0.6f, stroke(Color.WHITE, r * 0.18f))
+        canvas.drawCircle(b.aim.x, b.aim.y, r * 0.2f, fill(Color.WHITE))
+    }
+
     /** Numbers on the corners of the keys: the next one is green. */
     private fun drawSpell(canvas: Canvas, s: SpellDrawing) {
         s.grid?.let {
@@ -391,7 +471,7 @@ class OverlayView(context: Context) : View(context) {
         }
         p.to?.let { to ->
             frame(to, wordLink)
-            if (p.onBoard) drawMove(canvas, p.from, to) else drawLift(canvas, p.from, to)
+            if (p.onBoard) (listOf(p.from) + p.stops + to).zipWithNext { a, b -> drawMove(canvas, a, b) } else drawLift(canvas, p.from, to)
         }
         frame(p.from, link)
         for (k in p.known) {

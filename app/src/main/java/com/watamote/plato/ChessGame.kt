@@ -13,6 +13,7 @@ import com.watamote.plato.core.ChessGrid
 import com.watamote.plato.core.ChessLooks
 import com.watamote.plato.core.ChessSight
 import com.watamote.plato.core.ChessTracker
+import com.watamote.plato.core.DraughtsDetector
 import com.watamote.plato.core.Frame
 import com.watamote.plato.core.Memo
 import kotlin.math.abs
@@ -56,7 +57,7 @@ class ChessGame(host: Host) : Game(host) {
 
     override val area get() = grid?.let { Area(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()) }
 
-    override fun placeForText(frame: Frame) = ChessDetector.find(frame, grid)?.let(::textY)
+    override fun placeForText(frame: Frame) = find(frame)?.let(::textY)
 
     private fun textY(g: ChessGrid) = g.bottom + 78f
 
@@ -101,7 +102,8 @@ class ChessGame(host: Host) : Game(host) {
         }
     }
 
-    private fun find(frame: Frame) = places.of(frame, grid) { ChessDetector.find(frame, grid) }
+    /** Draughts are played on the same board. */
+    private fun find(frame: Frame) = places.of(frame, grid) { ChessDetector.find(frame, grid)?.takeIf { DraughtsDetector.read(frame, it) == null } }
 
     private fun read(sight: Sight, g: ChessGrid): ChessSight? {
         val width = Frame.WORK_WIDTH

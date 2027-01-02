@@ -7,7 +7,7 @@ import java.io.InputStream
  * times slower than the rest, and the first advice would pay for that.
  */
 object Rehearsal {
-    val GAMES = listOf("four", "boxes", "golf", "words", "bankroll", "ocho", "domino", "chess", "pool", "spelldown")
+    val GAMES = listOf("four", "boxes", "golf", "words", "bankroll", "ocho", "domino", "chess", "draughts", "pool", "spelldown", "bubbles", "bowling")
 
     /** A whole screen of one of the [GAMES], as a PNG. */
     fun picture(game: String): InputStream = javaClass.getResourceAsStream("/rehearsal/$game.png")!!
@@ -29,6 +29,12 @@ object Rehearsal {
             "ocho" -> OchoDetector.find(f)?.let { OchoDetector.read(sharp, it.scaled(scale)) } != null
             "domino" -> DominoDetector.findBoard(f)?.let { DominoDetector.read(sharp, it.scaled(scale)) }?.isWhole == true
             "chess" -> ChessDetector.find(f)?.let { ChessDetector.read(sharp, ChessDetector.adjust(sharp, it.scaled(scale)), 0) }?.isSure == true
+            "draughts" -> DraughtsDetector.find(f)?.let { DraughtsDetector.read(f, it) }?.unclear?.isEmpty() == true
+            "bubbles" -> BayDetector.find(f)?.let { BayDetector.read(f, it) }?.isMoving == false
+            "bowling" -> BowlingDetector.find(f)?.let { s ->
+                val area = BowlingDetector.pinArea(s.lane, f.width)
+                BowlingDetector.pins(part(sharp, Reduction(sharp.width, sharp.height).onScreen(area)), s.lane.from(area.left, area.top).scaled(scale))
+            }?.size == Bowling.PINS
             "pool" -> PoolDetector.find(f)?.let { place ->
                 val area = place.area(f.width, f.height)
                 PoolDetector.read(part(sharp, Reduction(sharp.width, sharp.height).onScreen(area)), place.inside(area, scale))

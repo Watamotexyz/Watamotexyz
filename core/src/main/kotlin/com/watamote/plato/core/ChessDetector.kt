@@ -2,15 +2,15 @@ package com.watamote.plato.core
 
 import kotlin.math.abs
 
-/** Where a chess board is on screen: its squares, without the frame around them. */
-class ChessGrid(val left: Float, val top: Float, val pitch: Float) {
-    val right get() = left + 8 * pitch
-    val bottom get() = top + 8 * pitch
+/** Where a board is on screen: its squares, [size] in each row, without the frame around them. */
+class ChessGrid(val left: Float, val top: Float, val pitch: Float, val size: Int = 8) {
+    val right get() = left + size * pitch
+    val bottom get() = top + size * pitch
 
-    fun scaled(by: Float) = ChessGrid(left * by, top * by, pitch * by)
+    fun scaled(by: Float) = ChessGrid(left * by, top * by, pitch * by, size)
 
     /** The same in a picture that starts at this point. */
-    fun from(x: Int, y: Int) = ChessGrid(left - x, top - y, pitch)
+    fun from(x: Int, y: Int) = ChessGrid(left - x, top - y, pitch, size)
 
     /** @param mySide the color at the bottom */
     fun center(square: Int, mySide: Int): Pt {
@@ -58,21 +58,21 @@ class ChessLooks internal constructor(
 
 object ChessDetector {
     /**
-     * Eight rows of eight squares over the whole width of the screen. The bottom right one is light,
-     * whoever plays at the bottom.
+     * Eight rows of eight squares, or more, over the whole width of the screen. The bottom right one is
+     * light, whoever plays at the bottom.
      * @param known where the board was the last time: that is much faster to check
      */
-    fun find(f: Frame, known: ChessGrid? = null): ChessGrid? {
-        if (known != null && match(f, known.left, known.top, known.pitch) >= ENOUGH_AGAIN) return known
+    fun find(f: Frame, known: ChessGrid? = null, size: Int = 8): ChessGrid? {
+        if (known != null && known.size == size && match(f, known.left, known.top, known.pitch, size) >= ENOUGH_AGAIN * size * size) return known
         var best: ChessGrid? = null
         var most = 0f
         var left = 0f
         while (left <= f.width * 0.05f) {
-            val pitch = (f.width - 2 * left) / 8
+            val pitch = (f.width - 2 * left) / size
             var top = f.height * 0.1f
-            while (top + 8 * pitch < f.height) {
-                if (match(f, left, top, pitch) >= ENOUGH) {
-                    val grid = ChessGrid(left, top, pitch)
+            while (top + size * pitch < f.height) {
+                if (match(f, left, top, pitch, size) >= ENOUGH * size * size) {
+                    val grid = ChessGrid(left, top, pitch, size)
                     val edges = edges(f, grid)
                     if (edges > most) {
                         most = edges
@@ -86,28 +86,29 @@ object ChessDetector {
         return best?.let { adjust(f, it) }
     }
 
-    /** How many of the 64 squares have the color that they should have, near their corners; 0 when this is no board. */
-    private fun match(f: Frame, left: Float, top: Float, pitch: Float): Int {
+    /** How many of the squares have the color that they should have, near their corners; 0 when this is no board. */
+    private fun match(f: Frame, left: Float, top: Float, pitch: Float, size: Int): Int {
         val mean = FloatArray(6)
-        val colors = IntArray(64)
+        val colors = IntArray(size * size)
+        val half = size / 2f
         val x0 = left + 0.09f * pitch
         val y0 = top + 0.09f * pitch
         // Most places are ruled out by their first rows.
-        for (rows in intArrayOf(2, 8)) {
+        for (rows in intArrayOf(2, size)) {
             mean.fill(0f)
-            for (i in 0 until rows * 8) {
-                val c = f.at((x0 + i % 8 * pitch).toInt(), (y0 + i / 8 * pitch).toInt())
+            for (i in 0 until rows * size) {
+                val c = f.at((x0 + i % size * pitch).toInt(), (y0 + i / size * pitch).toInt())
                 colors[i] = c
-                val k = (i / 8 + i % 8) % 2 * 3
-                mean[k] += c.red / (rows * 4f)
-                mean[k + 1] += c.green / (rows * 4f)
-                mean[k + 2] += c.blue / (rows * 4f)
+                val k = (i / size + i % size) % 2 * 3
+                mean[k] += c.red / (rows * half)
+                mean[k + 1] += c.green / (rows * half)
+                mean[k + 2] += c.blue / (rows * half)
             }
             if (mean[0] + mean[1] + mean[2] < mean[3] + mean[4] + mean[5] + 75) return 0
         }
         fun gap(c: Int, k: Int) = abs(c.red - mean[k]) + abs(c.green - mean[k + 1]) + abs(c.blue - mean[k + 2])
-        return (0 until 64).count { i ->
-            val k = (i / 8 + i % 8) % 2 * 3
+        return (0 until size * size).count { i ->
+            val k = (i / size + i % size) % 2 * 3
             gap(colors[i], k) < 0.7f * gap(colors[i], 3 - k)
         }
     }
@@ -122,7 +123,7 @@ object ChessDetector {
             return minOf(abs(sides[0] - sides[3]) + abs(sides[1] - sides[4]) + abs(sides[2] - sides[5]), 200f)
         }
         var sum = 0f
-        for (line in 1..7) for (i in 0 until 8) for (along in EDGE_SPOTS) {
+        for (line in 1 until g.size) for (i in 0 until g.size) for (along in EDGE_SPOTS) {
             val across = (i + along) * g.pitch
             val at = line * g.pitch
             sum += gap(g.left + at - 1, g.top + across, g.left + at + 1, g.top + across)
@@ -139,7 +140,7 @@ object ChessDetector {
             var most = -1f
             for (dx in -2..2) for (dy in -2..2) for (wider in -2..2) {
                 // Wider on both sides.
-                val g = ChessGrid(from.left + dx * step - wider * step / 2, from.top + dy * step - wider * step / 2, from.pitch + wider * step / 8)
+                val g = ChessGrid(from.left + dx * step - wider * step / 2, from.top + dy * step - wider * step / 2, from.pitch + wider * step / from.size, from.size)
                 val sum = edges(f, g)
                 if (sum > most) {
                     most = sum
@@ -472,9 +473,9 @@ object ChessDetector {
     internal const val CELLS = 20
     /** From 0, half way between two kinds of pieces, to 1. */
     private const val SURE = 0.15f
-    /** Squares out of 64 that are enough to recognize the board. Some are colored, or hidden by a big piece. */
-    private const val ENOUGH = 56
+    /** Share of the squares that is enough to recognize the board. Some are colored, or hidden by a big piece. */
+    private const val ENOUGH = 0.875f
     /** The same where it was already: our own drawing hides a bit of it. */
-    private const val ENOUGH_AGAIN = 48
+    private const val ENOUGH_AGAIN = 0.75f
     private val START = intArrayOf(Chess.ROOK, Chess.KNIGHT, Chess.BISHOP, Chess.QUEEN, Chess.KING, Chess.BISHOP, Chess.KNIGHT, Chess.ROOK)
 }

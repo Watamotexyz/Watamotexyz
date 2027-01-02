@@ -77,6 +77,9 @@ abstract class Game(protected val host: Host) {
 
     abstract val kind: GameKind
 
+    /** Whether the players play one after the other. */
+    open val hasTurns get() = true
+
     /** At least that many milliseconds between two calls to [follow]. */
     open val pace = 50L
 

@@ -35,8 +35,8 @@ class Watcher(
         private set
 
     private val games = listOf(
-        FourGame(this), BoxGame(this), GolfGame(this), WordGame(this), BankrollGame(this), OchoGame(this), DominoGame(this), ChessGame(this), PoolGame(this),
-        SpellGame(this)
+        FourGame(this), BoxGame(this), GolfGame(this), WordGame(this), BankrollGame(this), OchoGame(this), DominoGame(this), ChessGame(this), DraughtsGame(this),
+        PoolGame(this), SpellGame(this), BayGame(this), BowlingGame(this)
     )
     /** The one on screen, or the last one that was: the others are looked for after it. */
     @Volatile private var game: Game = games[0]
@@ -248,7 +248,7 @@ class Watcher(
         when {
             found == null -> message("Aucun jeu reconnu", frame.height * 0.8f)
             !isOn(found) -> message("Aide désactivée : ${found.kind.title}", place)
-            sight.turn == null -> message("Ce n'est pas ton tour", place)
+            sight.turn == null && found.hasTurns -> message("Ce n'est pas ton tour", place)
             else -> message("Je n'arrive pas à lire le jeu", place)
         }
     }

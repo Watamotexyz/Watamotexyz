@@ -12,6 +12,9 @@ enum class GameKind(val title: String, @DrawableRes val icon: Int) {
     OCHO("Ocho", R.drawable.game_ocho),
     DOMINO("Dominos", R.drawable.game_domino),
     CHESS("Échecs", R.drawable.game_chess),
+    DRAUGHTS("Dames", R.drawable.game_draughts),
     POOL("Billard", R.drawable.game_pool),
-    SPELLDOWN("Spelldown", R.drawable.game_spell)
+    SPELLDOWN("Spelldown", R.drawable.game_spell),
+    BUBBLES("Bubble Bay", R.drawable.game_bubbles),
+    BOWLING("Bowling", R.drawable.game_bowling)
 }

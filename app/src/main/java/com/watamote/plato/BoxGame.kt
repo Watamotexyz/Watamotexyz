@@ -62,7 +62,7 @@ class BoxGame(host: Host) : Game(host) {
         val frame = sight.frame ?: return Look.ABSENT
         val found = find(frame) ?: return Look.ABSENT
         // An almost empty chess board looks the same.
-        if (found !== grid && ChessDetector.find(frame) != null) return Look.ABSENT
+        if (found !== grid && (ChessDetector.find(frame) ?: ChessDetector.find(frame, size = 10)) != null) return Look.ABSENT
         grid = found
         val seen = read(frame, found, turn)
         val scores = sight.sharp(Area(0, 0, frame.width, turn.y.toInt()))?.let { top -> allScores.of(top, turn) { BoxDetector.scores(top, turn, host.scale) } }
