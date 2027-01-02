@@ -1,7 +1,5 @@
 package com.watamote.plato.core
 
-import kotlin.math.sqrt
-
 /** What the rules of Plato do not say, or null while nobody knows: then the calculation tries both. */
 data class OchoRules(
     /** With two players, a reverse card makes the one who plays it play again. */
@@ -94,75 +92,19 @@ class OchoSolver(private val rules: OchoRules = OchoRules(), private val habits:
      * @return the best choice first
      */
     fun compare(state: OchoState, actions: List<OchoAction>, budget: Budget, games: Int = 40_000, threads: Int = 1, seed: Long = 1): List<OchoChoice> {
-        val all = Score(actions.size)
-        fun run(number: Int) {
+        val race = Race(actions.size)
+        race.run(budget, games, threads) {
             val table = OchoPlay(state.others.size + 1, habits)
-            val mine = Score(actions.size)
-            var game = number
-            while (game < games && !all.isOver) {
-                repeat(ROUND) {
-                    var first = 0f
-                    for (i in actions.indices) {
-                        if (!all.isIn[i]) continue
-                        table.deal(state, rules, seed * 1_000_003 + game)
-                        table.start(actions[i])
-                        val won = table.finish()
-                        if (i == 0) first = won
-                        mine.add(i, won, first)
-                    }
-                    game += threads
-                }
-                all.add(mine)
-                if (budget.isOver) break
+            Race.Table { choice, game ->
+                table.deal(state, rules, seed * 1_000_003 + game)
+                table.start(actions[choice])
+                table.finish()
             }
         }
-        val others = (1 until threads).map { number -> Thread { run(number) }.apply { priority = Thread.currentThread().priority; start() } }
-        run(0)
-        others.forEach { it.join() }
-        return actions.indices.map { OchoChoice(actions[it], all.chance(it), all.doubt(it)) }.sortedByDescending { it.chance }
-    }
-
-    /** What the games say so far. */
-    private class Score(size: Int) {
-        private val wins = FloatArray(size)
-        /** Squares of the differences with the first choice. */
-        private val gaps = FloatArray(size)
-        private val played = IntArray(size)
-        /** Those that can still be the best one. */
-        val isIn = BooleanArray(size) { true }
-        @Volatile var isOver = size == 1
-            private set
-
-        fun chance(i: Int) = if (played[i] == 0) 0f else wins[i] / played[i]
-        fun doubt(i: Int) = if (played[i] == 0) 1f else sqrt(gaps[i]) / played[i]
-
-        fun add(i: Int, won: Float, first: Float) {
-            wins[i] += won
-            gaps[i] += (won - first) * (won - first)
-            played[i]++
-        }
-
-        @Synchronized fun add(s: Score) {
-            for (i in wins.indices) {
-                wins[i] += s.wins[i]
-                gaps[i] += s.gaps[i]
-                played[i] += s.played[i]
-                s.wins[i] = 0f
-                s.gaps[i] = 0f
-                s.played[i] = 0
-            }
-            if (played[0] < ENOUGH) return
-            val best = wins.indices.filter { isIn[it] }.maxByOrNull { chance(it) }!!
-            // The first one stays, to compare with.
-            for (i in wins.indices) if (i != 0 && i != best && chance(best) - chance(i) > SURE * (doubt(i) + doubt(best))) isIn[i] = false
-            if (wins.indices.none { it != 0 && it != best && isIn[it] } && (best == 0 || chance(best) - chance(0) > SURE * doubt(best))) isOver = true
-        }
+        return actions.indices.map { OchoChoice(actions[it], race.chance(it), race.doubt(it)) }.sortedByDescending { it.chance }
     }
 
     private companion object {
-        const val ROUND = 64
-        const val ENOUGH = 1000
-        const val SURE = 4f
         /** To draw has to be that much better: this is only an estimate. */
         const val SMALL = 0.015f
     }

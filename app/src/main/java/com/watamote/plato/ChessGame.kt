@@ -14,6 +14,7 @@ import com.watamote.plato.core.ChessLooks
 import com.watamote.plato.core.ChessSight
 import com.watamote.plato.core.ChessTracker
 import com.watamote.plato.core.Frame
+import com.watamote.plato.core.Memo
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -28,6 +29,8 @@ class ChessGame(host: Host) : Game(host) {
         ), host::later
     )
     private val tracker = ChessTracker()
+    private val places = Memo<ChessGrid?>()
+    private val sights = Memo<ChessSight?>()
     private var looks = ChessLooks.USUAL
     private val presence = Presence()
     /** In the frame, then in [part] with every pixel of the screen. */
@@ -49,7 +52,7 @@ class ChessGame(host: Host) : Game(host) {
     private var changedSince = 0L
 
     /** The whole board is read each time. */
-    override val pace = 140L
+    override val pace = 80L
 
     override val area get() = grid?.let { Area(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()) }
 
@@ -63,7 +66,7 @@ class ChessGame(host: Host) : Game(host) {
         if (turn == null && !asked && sight.time - lookedAt < if (grid == null) SEARCH_MS else THEIR_TURN_MS) return Look.ABSENT
         lookedAt = sight.time
         val frame = sight.frame ?: return Look.ABSENT
-        val found = ChessDetector.find(frame, grid)
+        val found = find(frame)
         if (found !== grid) {
             grid = found
             sharpGrid = null
@@ -97,6 +100,8 @@ class ChessGame(host: Host) : Game(host) {
             }
         }
     }
+
+    private fun find(frame: Frame) = places.of(frame, grid) { ChessDetector.find(frame, grid) }
 
     private fun read(sight: Sight, g: ChessGrid): ChessSight? {
         val width = Frame.WORK_WIDTH
@@ -234,7 +239,7 @@ class ChessGame(host: Host) : Game(host) {
         // The choice of the new piece may hide the board: this must stay until it is done.
         if (Chess.promotion(best.move) != 0) return
         val frame = sight.frame ?: return
-        val found = ChessDetector.find(frame, grid)
+        val found = find(frame)
         if (presence.isGone(found != null, sight.time)) return host.reset()
         // They can answer so fast that the header does not change for long enough to be seen.
         val now = found?.takeIf { it === grid }?.let { read(sight, it) } ?: return
@@ -255,10 +260,10 @@ class ChessGame(host: Host) : Game(host) {
         const val TAG = "PlatoHelper"
         /** Lines of the frame above the board that tell who plays and how much time is left. */
         const val HEADER = 84
-        const val SEARCH_MS = 500L
-        const val THEIR_TURN_MS = 140L
-        const val OVER_MS = 100L
-        const val CHANGED_MS = 250L
+        const val SEARCH_MS = 200L
+        const val THEIR_TURN_MS = 100L
+        const val OVER_MS = 60L
+        const val CHANGED_MS = 200L
         /** In hundredths of a pawn. */
         const val EVEN = 80
         const val WINNING = 400

@@ -7,7 +7,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Where a "4 in a row" grid is on screen. */
-class FourGrid(val left: Float, val top: Float, val width: Float, val height: Float) {
+data class FourGrid(val left: Float, val top: Float, val width: Float, val height: Float) {
     val bottom get() = top + height
     val cellRadius get() = width * 0.061f
 

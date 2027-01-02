@@ -34,7 +34,7 @@ class OchoSight(
 }
 
 /** Where the pile is in an image, and whether the game says that it is my turn. */
-class OchoTable(val left: Float, val top: Float, val isMyTurn: Boolean) {
+data class OchoTable(val left: Float, val top: Float, val isMyTurn: Boolean) {
     fun scaled(by: Float) = OchoTable(left * by, top * by, isMyTurn)
 }
 
@@ -127,16 +127,17 @@ object OchoDetector {
      */
     fun read(f: Frame, found: OchoTable): OchoSight? {
         val unit = f.width / 720f
+        val others = Parallel.start { others(f, found, unit) }
         val corners = corners(f, unit)
         val pile = corners.filter { abs(it.x - BORDER_X * unit - found.left) < 14 * unit && abs(it.y - BORDER_Y * unit - found.top) < 14 * unit }
             .minByOrNull { abs(it.y - BORDER_Y * unit - found.top) } ?: return null
         val top = identify(f, pile, unit) ?: return null
         val below = found.top + (HEIGHT + 60) * unit
-        val hand = corners.filter { it.y > below && it.x + (WIDTH - BORDER_X - 30) * unit < f.width }.map { identify(f, it, unit) ?: return null }
+        val hand = corners.filter { it.y > below && it.x + (WIDTH - BORDER_X - 30) * unit < f.width }
+            .let { cards -> Parallel.map(cards.size) { identify(f, cards[it], unit) } }.map { it ?: return null }
         if (hand.isEmpty()) return null
-        val others = others(f, found, unit)
-        if (others.isEmpty()) return null
-        return OchoSight(unit, top, hand, others, direction(f, found, unit))
+        if (others.value.isEmpty()) return null
+        return OchoSight(unit, top, hand, others.value, direction(f, found, unit))
     }
 
     /** Where the colored part of a card starts, with the brightness of its white border. */
@@ -250,11 +251,12 @@ object OchoDetector {
 
     /** The kind of the card, from the symbol in its corner. */
     private fun symbol(f: Frame, at: Corner, unit: Float, isPurple: Boolean): Int? {
-        val seen = symbolCells(f, at, unit, 0f, 0f)
+        val whites = Whites(f, at, unit)
+        val seen = symbolCells(whites, at, unit, 0f, 0f)
         if (seen.max() < 0.35f) return picture(f, at, unit)
         val scores = FloatArray(OchoSymbols.ALL.size) { -1f }
         for (dy in -2..2) for (dx in -2..2) {
-            val cells = Ink.normalized(symbolCells(f, at, unit, dx * unit, dy * unit))
+            val cells = Ink.normalized(symbolCells(whites, at, unit, dx * unit, dy * unit))
             for (i in scores.indices) scores[i] = maxOf(scores[i], Ink.likeness(cells, OchoSymbols.ALL[i].second))
         }
         val order = scores.indices.filter { (OchoSymbols.ALL[it].first >= Ocho.EIGHT) == isPurple }.sortedByDescending { scores[it] }
@@ -262,18 +264,27 @@ object OchoDetector {
         return if (scores[best] > 0.75f && scores[best] - scores[order[1]] > 0.06f) OchoSymbols.ALL[best].first else null
     }
 
-    /** How white each square of the corner of a card is, from 0 to 1. */
-    internal fun symbolCells(f: Frame, at: Corner, unit: Float, dx: Float, dy: Float): FloatArray {
+    /** How white each pixel of the corner of a card is, from 0 to 1. */
+    internal class Whites(f: Frame, at: Corner, unit: Float) {
+        private val x0 = at.x
+        private val y0 = at.y - 2
+        private val w = ((SYMBOL_X + COLUMNS * CELL + 4) * unit).toInt() + 2
+        private val h = ((SYMBOL_Y + ROWS * CELL + 4) * unit).toInt() + 4
+        private val all = FloatArray(w * h) { whiteness(f.at(x0 + it % w, y0 + it / w), at.white) }
+
+        fun at(x: Int, y: Int) = all[(y - y0) * w + x - x0]
+    }
+
+    /** The same for each of the squares that [OchoSymbols] are made of. */
+    internal fun symbolCells(whites: Whites, at: Corner, unit: Float, dx: Float, dy: Float): FloatArray {
         val out = FloatArray(COLUMNS * ROWS)
         val size = CELL * unit
         val steps = maxOf(2, size.roundToInt())
+        val xs = IntArray(COLUMNS * steps) { (at.x + dx + SYMBOL_X * unit + (it / steps + (it % steps + 0.5f) / steps) * size).toInt() }
+        val ys = IntArray(ROWS * steps) { (at.y + dy + SYMBOL_Y * unit + (it / steps + (it % steps + 0.5f) / steps) * size).toInt() }
         for (row in 0 until ROWS) for (column in 0 until COLUMNS) {
             var sum = 0f
-            for (i in 0 until steps) for (j in 0 until steps) {
-                val x = at.x + dx + SYMBOL_X * unit + (column + (i + 0.5f) / steps) * size
-                val y = at.y + dy + SYMBOL_Y * unit + (row + (j + 0.5f) / steps) * size
-                sum += whiteness(f.at(x.toInt(), y.toInt()), at.white)
-            }
+            for (i in 0 until steps) for (j in 0 until steps) sum += whites.at(xs[column * steps + i], ys[row * steps + j])
             out[row * COLUMNS + column] = sum / (steps * steps)
         }
         return out
@@ -312,6 +323,8 @@ object OchoDetector {
     }
 
     private fun paleYellow(c: Int): Float {
+        // Most of the screen is not.
+        if (c.green <= 44 || c.red < c.green - 6 || c.red < c.blue) return 0f
         val light = (c.green - 44) / (238f - 44)
         val isPale = c.red >= c.green - 6 && c.red - c.blue in (40 * light).toInt()..(90 * light + 14).toInt()
         return if (isPale) light.coerceIn(0f, 1f) else 0f

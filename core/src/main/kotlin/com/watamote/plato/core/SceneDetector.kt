@@ -69,7 +69,7 @@ object SceneDetector {
     /** The course is framed by brick: the largest brick region spanning most of the screen. */
     fun findArena(f: Frame): Blob? {
         val brick = BooleanArray(f.width * f.height) { Palette.isBrick(f.pixels[it]) }
-        return Grid.blobs(Grid.close(brick, f.width, f.height, 2), f.width, f.height, 500)
+        return Grid.closedBlobs(brick, f.width, f.height, 2, 500)
             .filter { it.width >= f.width * 3 / 4 && it.height >= f.height / 4 }
             .maxByOrNull { it.area }
     }
@@ -116,7 +116,7 @@ object SceneDetector {
             val c = f.pixels[top * w + it]
             minOf(c.red, c.green, c.blue) >= 248
         }
-        return Grid.blobs(Grid.close(white, w, h, 3), w, h, 1200)
+        return Grid.closedBlobs(white, w, h, 3, 1200)
             .firstOrNull { it.width >= 60 && it.height in 22..60 && it.fill >= 0.6f }
             ?.let { Area(it.minX, top + it.minY, it.maxX + 1, top + it.maxY + 1) }
     }
@@ -132,7 +132,7 @@ object SceneDetector {
         val n = w * h
         val arena = findArena(f) ?: return null
         val inside = inside(arena, w, h)
-        val holes = if (holeHint != null) listOf(snapHole(f, holeHint)) else findHoles(f, inside)
+        val foundHoles = Parallel.start { if (holeHint != null) listOf(snapHole(f, holeHint)) else findHoles(f, inside) }
 
         var color = ballColor
         var ball: Pt? = null
@@ -143,13 +143,13 @@ object SceneDetector {
                 saturation(it) > 0.45f && !Palette.isFloor(it) && !Palette.isBallStar(it)
             } ?: ballColor
         } else if (ballColor != null) {
-            findBall(f, inside, ballColor, holes)?.let {
+            findBall(f, inside, ballColor, foundHoles)?.let {
                 ball = it.center
                 radius = sqrt(it.area / PI.toFloat()).coerceIn(5.5f, 6.5f)
             }
         }
 
-        return describe(ball?.let { withoutHalo(f, it) } ?: f, arena, inside, holes, ball, radius, color)
+        return describe(ball?.let { withoutHalo(f, it) } ?: f, arena, inside, foundHoles.value, ball, radius, color)
     }
 
     private fun describe(
@@ -158,11 +158,11 @@ object SceneDetector {
         val w = f.width
         val h = f.height
         val n = w * h
-        val walls = findWalls(f, arena, inside)
         val carpets = ByteArray(n)
-        val pushes = findCarpets(f, inside, carpets)
-
-        val common = commonColors(f, inside)
+        val foundPushes = Parallel.start { findCarpets(f, inside, carpets) }
+        val foundColors = Parallel.start { commonColors(f, inside) }
+        val walls = findWalls(f, arena, inside)
+        val common = foundColors.value
         val surfaces = surfaces(f, inside, walls, common)
         val water = BooleanArray(n) { surfaces[it] == WATER }
         val raw = BooleanArray(n) {
@@ -182,13 +182,13 @@ object SceneDetector {
         val obstacles = BooleanArray(n)
         val portals = ArrayList<Pt>()
         // Opening drops thin decorations (snowflakes, arrows, start-zone outline).
-        for (blob in Grid.blobs(Grid.open(raw, w, h, 2), w, h, 50)) {
+        for (blob in Grid.openBlobs(raw, w, h, 2, 50)) {
             if (isPortal(f, blob)) portals.add(blob.center)
             else blob.pixels.forEach { obstacles[it] = true }
         }
 
         val grounds = ByteArray(n) { if (surfaces[it] in 0 until WATER) surfaces[it] else Ground.OTHER.ordinal.toByte() }
-        return Scene(w, h, arena, walls, obstacles, water, carpets, pushes, portals, holes, ball, radius, color, grounds)
+        return Scene(w, h, arena, walls, obstacles, water, carpets, foundPushes.value, portals, holes, ball, radius, color, grounds)
     }
 
     /**
@@ -198,27 +198,27 @@ object SceneDetector {
     private fun surfaces(f: Frame, inside: BooleanArray, walls: BooleanArray, common: BooleanArray): ByteArray {
         val w = f.width
         val h = f.height
-        val found = ByteArray(w * h) {
-            val c = f.pixels[it]
-            if (!inside[it] || walls[it]) NOTHING
-            else if (Palette.isWater(c)) WATER
-            else Palette.groundOf(c)?.ordinal?.toByte() ?: when {
-                Palette.isWhite(c) || !common[coarse(c)] -> UNCLEAR
-                Palette.isSand(c) -> Ground.SAND.ordinal.toByte()
-                else -> Ground.OTHER.ordinal.toByte()
+        val kinds = ColorMemo { c ->
+            if (Palette.isWater(c)) WATER.toInt()
+            else Palette.groundOf(c)?.ordinal ?: when {
+                Palette.isWhite(c) || !common[coarse(c)] -> UNCLEAR.toInt()
+                Palette.isSand(c) -> Ground.SAND.ordinal
+                else -> Ground.OTHER.ordinal
             }
         }
+        val found = ByteArray(w * h) { if (!inside[it] || walls[it]) NOTHING else kinds[f.pixels[it]].toByte() }
+        val isThere = BooleanArray(WATER + 1)
+        for (kind in found) if (kind >= 0) isThere[kind.toInt()] = true
+        // Thin lines are where two other colors meet, and small spots only decoration.
+        val spots = Parallel.map(isThere.size) { kind ->
+            if (!isThere[kind]) emptyList() else Grid.openBlobs(BooleanArray(w * h) { found[it] == kind.toByte() }, w, h, 1, SPOT)
+        }
+        for (i in found.indices) if (found[i] >= 0) found[i] = UNCLEAR
         val queue = IntArray(w * h)
         var tail = 0
-        for (kind in 0..WATER) {
-            val own = BooleanArray(w * h) { found[it] == kind.toByte() }
-            if (own.none { it }) continue
-            for (i in own.indices) if (own[i]) found[i] = UNCLEAR
-            // Thin lines are where two other colors meet, and small spots only decoration.
-            for (blob in Grid.blobs(Grid.open(own, w, h, 1), w, h, SPOT)) for (i in blob.pixels) {
-                found[i] = kind.toByte()
-                queue[tail++] = i
-            }
+        for ((kind, blobs) in spots.withIndex()) for (blob in blobs) for (i in blob.pixels) {
+            found[i] = kind.toByte()
+            queue[tail++] = i
         }
         // From there, everything around in all directions at the same pace.
         var head = 0
@@ -289,7 +289,7 @@ object SceneDetector {
     /** Only the ball, much cheaper than [detect]; to know when it stops rolling. */
     fun locateBall(f: Frame, arena: Blob, color: Int): Pt? {
         val inside = inside(arena, f.width, f.height)
-        return findBall(f, inside, color, if (isFlagLike(color)) findHoles(f, inside) else emptyList())?.center
+        return findBall(f, inside, color, lazy { findHoles(f, inside) })?.center
     }
 
     /**
@@ -304,7 +304,7 @@ object SceneDetector {
             val y = it / part.width + area.top
             x > arena.minX && x < arena.maxX && y > arena.minY && y < arena.maxY
         }
-        val ball = findBall(part, inside, color, scene.holes.map { Pt(it.x - area.left, it.y - area.top) }) ?: return null
+        val ball = findBall(part, inside, color, lazy { scene.holes.map { Pt(it.x - area.left, it.y - area.top) } }) ?: return null
         // Half a ball is not where the ball is.
         if (ball.minX == 0 || ball.minY == 0 || ball.maxX == part.width - 1 || ball.maxY == part.height - 1) return null
         return Pt(ball.center.x + area.left, ball.center.y + area.top)
@@ -335,7 +335,7 @@ object SceneDetector {
         val h = f.height
         val walls = BooleanArray(w * h)
         // Only large brick regions are walls: flag poles and some sprites share the hue.
-        Grid.blobs(Grid.close(BooleanArray(w * h) { inside[it] && Palette.isBrick(f.pixels[it]) }, w, h, 2), w, h, 150)
+        Grid.closedBlobs(BooleanArray(w * h) { inside[it] && Palette.isBrick(f.pixels[it]) }, w, h, 2, 150)
             .forEach { blob -> blob.pixels.forEach { walls[it] = true } }
         // The frame is complete even where a sign hangs over it.
         for (y in arena.minY..arena.maxY) for (x in arena.minX..arena.maxX) {
@@ -346,7 +346,7 @@ object SceneDetector {
         return walls
     }
 
-    private fun findBall(f: Frame, inside: BooleanArray, color: Int, holes: List<Pt>): Blob? {
+    private fun findBall(f: Frame, inside: BooleanArray, color: Int, holes: Lazy<List<Pt>>): Blob? {
         val w = f.width
         val h = f.height
         val body = BooleanArray(w * h) {
@@ -357,8 +357,8 @@ object SceneDetector {
         val near = Grid.dilate(body, w, h, 4)
         val mask = BooleanArray(w * h) { body[it] || near[it] && inside[it] && Palette.isBallStar(f.pixels[it]) }
         // A red player's ball could be confused with the hole flags; other colors cannot.
-        val flags = if (isFlagLike(color)) holes else emptyList()
-        return Grid.blobs(Grid.close(mask, w, h, 2), w, h, 60)
+        val flags = if (isFlagLike(color)) holes.value else emptyList()
+        return Grid.closedBlobs(mask, w, h, 2, 60)
             .filter { b ->
                 b.area <= 200 && b.width in 8..17 && b.height in 8..17 &&
                     b.width.toFloat() / b.height in 0.65f..1.5f && b.fill >= 0.6f &&
@@ -375,7 +375,7 @@ object SceneDetector {
         val h = f.height
         val dark = BooleanArray(w * h) { inside[it] && Palette.isHole(f.pixels[it]) }
         // The flag pole cuts the hole in two halves; closing joins them.
-        return Grid.blobs(Grid.close(dark, w, h, 3), w, h, 90)
+        return Grid.closedBlobs(dark, w, h, 3, 90)
             .filter {
                 it.area <= 420 && it.width in 11..24 && it.height in 11..24 &&
                     it.width.toFloat() / it.height in 0.7f..1.4f && it.fill >= 0.6f && hasFlag(f, it.center)
@@ -413,7 +413,7 @@ object SceneDetector {
         val mask = BooleanArray(w * h) { glyph[it] || inside[it] && Palette.isArrowGround(f.pixels[it]) }
         val pushes = ArrayList<Pt>()
         // The start zone has the same green but no arrow glyphs.
-        for (zone in Grid.blobs(Grid.close(mask, w, h, 2), w, h, 300)) {
+        for (zone in Grid.closedBlobs(mask, w, h, 2, 300)) {
             if (zone.pixels.count { glyph[it] } < 40 || pushes.size >= 100) continue
             val own = BooleanArray(w * h)
             zone.pixels.forEach { own[it] = glyph[it] }

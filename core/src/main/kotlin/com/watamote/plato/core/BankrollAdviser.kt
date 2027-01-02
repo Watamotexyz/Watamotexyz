@@ -97,8 +97,8 @@ class BankrollAdvice(
 }
 
 /** Decides what to do in a game of Bankroll. */
-class BankrollAdviser(private val facts: BankrollFacts, private val quickMs: Long = QUICK_MS) {
-    private val solver = BankrollSolver(facts)
+class BankrollAdviser(private val facts: BankrollFacts, private val quickMs: Long = QUICK_MS, threads: Int = 1) {
+    private val solver = BankrollSolver(facts, threads)
 
     /** Buy the city where I am, or not? */
     fun offer(state: BankrollState, budget: Budget): BankrollAdvice {
@@ -184,6 +184,6 @@ class BankrollAdviser(private val facts: BankrollFacts, private val quickMs: Lon
         /** Differences of chances, in an even game: worth keeping the money, and more than luck. */
         const val CLEAR = 0.02f
         const val SMALL = 0.005f
-        const val QUICK_MS = 240L
+        const val QUICK_MS = 150L
     }
 }

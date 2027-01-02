@@ -12,7 +12,7 @@ import kotlin.math.sin
  * @param unit pixels for one pixel of a screen that is 720 wide, where everything was measured
  * @param light 1, or less while a card is open over the darkened game
  */
-class BankrollGrid(val top: Float, val unit: Float, val light: Float) {
+data class BankrollGrid(val top: Float, val unit: Float, val light: Float) {
     val isDark get() = light < 0.85f
 
     /** The same one in a picture with [scale] times more pixels in each direction. */
@@ -82,7 +82,7 @@ class BankrollOffer(
 )
 
 /** The buttons that say what can be done now. */
-class BankrollButtons(
+data class BankrollButtons(
     val buy: Area?, val pass: Area?, val roll: Area?,
     /** The game writes so under my picture. */
     val isMyTurn: Boolean
@@ -184,6 +184,7 @@ object BankrollDetector {
      * @return null when it is not clear who plays and with how much money
      */
     fun read(sharp: Frame, g: BankrollGrid, buttons: BankrollButtons = findButtons(sharp, g)): BankrollSight? {
+        val header = Parallel.start { readHeader(sharp, g) }
         val panels = findPanels(sharp, g)
         if (panels.size < 2) return null
         val pawns = findPawns(sharp, g, panels.map { it.color })
@@ -193,12 +194,13 @@ object BankrollDetector {
 
         val owner = IntArray(Bankroll.count) { -1 }
         val shown = IntArray(Bankroll.count)
-        for (i in owner.indices) if (Bankroll.squares[i].isForSale) {
+        Parallel.map(owner.size) { i ->
+            if (!Bankroll.squares[i].isForSale) return@map
             owner[i] = findOwner(sharp, g, i, colors)
             if (owner[i] >= 0 && pawns.none { it.square == i }) shown[i] = readRent(sharp, g, i, colors[owner[i]])
         }
         val at = IntArray(players.size) { p -> pawns.firstOrNull { it.player == players[p] }?.square ?: -1 }
-        val (goal, turns) = readHeader(sharp, g)
+        val (goal, turns) = header.value
         return BankrollSight(
             g, colors, IntArray(players.size) { panels[players[it]].cash }, IntArray(players.size) { panels[players[it]].worth },
             at, owner, shown, turns, goal, readOffer(sharp, g, buttons, at[0], owner), buttons.roll
@@ -218,7 +220,7 @@ object BankrollDetector {
             Area(0, (g.top + from * u).toInt().coerceIn(0, f.height), f.width, (g.top + to * u).toInt().coerceIn(0, f.height))
         }
         val tokens = zones.flatMap { findTokens(f, g, it) }
-        val amounts = zones.flatMap { readGreen(f, g, it) }.mapNotNull { worth ->
+        val amounts = Parallel.map(zones.size) { readGreen(f, g, zones[it]) }.flatten().mapNotNull { worth ->
             val line = Area((worth.area.left - 190 * u).toInt(), worth.area.top - (4 * u).toInt(), worth.area.left - (4 * u).toInt(), worth.area.bottom + (6 * u).toInt())
             readCash(f, g, line)?.let { Triple(it, worth.value, worth.area) }
         }
@@ -258,7 +260,7 @@ object BankrollDetector {
     /** On the dark ground of the game. */
     private fun whiteInk(c: Int, light: Float) = ((minOf(c.red, c.green, c.blue) - 80 * light) / (175 * light)).coerceIn(0f, 1f)
 
-    private fun greenInk(c: Int, light: Float) = ((c.green - c.red) / (80 * light)).coerceIn(0f, 1f) * if (c.blue < 110 * light + 0.5f * (c.green - c.red)) 1 else 0
+    private fun greenInk(c: Int, light: Float) = if (c.green <= c.red) 0f else ((c.green - c.red) / (80 * light)).coerceIn(0f, 1f) * if (c.blue < 110 * light + 0.5f * (c.green - c.red)) 1 else 0
 
     /** Circles of one color inside a white one. */
     private fun findTokens(f: Frame, g: BankrollGrid, zone: Area): List<Token> {
@@ -309,11 +311,13 @@ object BankrollDetector {
 
     private fun isWhite(c: Int, light: Float) = minOf(c.red, c.green, c.blue) > 222 * light
 
-    private fun findPawns(f: Frame, g: BankrollGrid, colors: List<Int>): List<Pawn> {
-        val found = ArrayList<Pawn>()
+    private fun findPawns(f: Frame, g: BankrollGrid, colors: List<Int>) =
+        Parallel.map(colors.size) { findPawn(f, g, it, colors[it]) }.filterNotNull().sortedBy { it.square }
+
+    private fun findPawn(f: Frame, g: BankrollGrid, player: Int, color: Int): Pawn? {
         for (i in 0 until Bankroll.count) {
             val corner = g.corner(i)
-            for (p in colors.indices) if (found.none { it.player == p }) for (size in PAWN_SIZES) {
+            for (size in PAWN_SIZES) {
                 val u = g.unit * size
                 val step = maxOf(1f, 2 * u)
                 val edge = (DISK_EDGE[0] * u).toInt()
@@ -324,8 +328,8 @@ object BankrollDetector {
                 while (y < corner.y + 66 * g.unit) {
                     var x = corner.x + 10 * g.unit
                     while (x < corner.x + 78 * g.unit) {
-                        val isColored = f.at(x.toInt(), y.toInt() - edge).near(colors[p], 60) || f.at(x.toInt(), y.toInt() + edge).near(colors[p], 60)
-                        if (isColored && isToken(f, g.light, x, y, u, colors[p], true)) {
+                        val isColored = f.at(x.toInt(), y.toInt() - edge).near(color, 60) || f.at(x.toInt(), y.toInt() + edge).near(color, 60)
+                        if (isColored && isToken(f, g.light, x, y, u, color, true)) {
                             n++
                             sumX += x
                             sumY += y
@@ -334,12 +338,10 @@ object BankrollDetector {
                     }
                     y += step
                 }
-                if (n == 0) continue
-                found.add(Pawn(p, i, hasTick(f, g.light, sumX / n, sumY / n, u)))
-                break
+                if (n > 0) return Pawn(player, i, hasTick(f, g.light, sumX / n, sumY / n, u))
             }
         }
-        return found
+        return null
     }
 
     private fun hasTick(f: Frame, light: Float, x: Float, y: Float, u: Float): Boolean {

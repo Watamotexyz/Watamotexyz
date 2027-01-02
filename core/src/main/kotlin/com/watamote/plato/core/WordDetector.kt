@@ -121,7 +121,7 @@ object WordDetector {
         // While a finger is on the grid, there is no telling which one is special.
         val special = faces.indices.filter { gap(faces[it], common) > 40 }
         if (special.size > 1) return null
-        val tiles = faces.indices.map { letters(f, grid, it, faces[it]) ?: return null }
+        val tiles = Parallel.map(grid.size) { letters(f, grid, it, faces[it]) }.map { it ?: return null }
         val (language, least) = label(f, grid)
         return WordBoard(grid.columns, tiles, special.firstOrNull() ?: -1, least ?: 3, language)
     }

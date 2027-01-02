@@ -16,7 +16,7 @@ import kotlin.math.sqrt
  * @param left where its corner is, in pixels of that image
  * @param unit pixels for one unit of the table
  */
-class PoolPlace(val left: Float, val top: Float, val unit: Float) {
+data class PoolPlace(val left: Float, val top: Float, val unit: Float) {
     fun toImage(x: Float, y: Float) = Pt(left + x * unit, top + y * unit)
     fun toTable(p: Pt) = Pt((p.x - left) / unit, (p.y - top) / unit)
 
@@ -224,12 +224,23 @@ object PoolDetector {
             val rows = ((PoolTable.HEIGHT - 2 * NEAREST) / step).toInt() + 1
             val scores = FloatArray(columns * rows)
             outline(NEAREST, NEAREST, 1) // what is lazy is not made for several threads
-            java.util.stream.IntStream.range(0, rows).parallel().forEach { r ->
-                val y = NEAREST + r * step
+            // The same points, and a few more around them.
+            val around = (CROSS / step).toInt()
+            val wide = columns + 2 * around
+            val felts = BooleanArray(wide * (rows + 2 * around))
+            Parallel.map(rows + 2 * around) { r ->
+                for (c in 0 until wide) felts[r * wide + c] = isFelt(color(NEAREST + (c - around) * step, NEAREST + (r - around) * step))
+            }
+            Parallel.map(rows) { r ->
                 for (c in 0 until columns) {
-                    val x = NEAREST + c * step
-                    if (CROSS.count { (i, k) -> isFelt(color(x + i, y + k)) } > 1) continue
-                    scores[r * columns + c] = outline(x, y, 16)
+                    val above = r * wide + c
+                    val below = above + 2 * around * wide
+                    var felt = 0
+                    if (felts[above]) felt++
+                    if (felts[above + 2 * around]) felt++
+                    if (felts[below]) felt++
+                    if (felts[below + 2 * around]) felt++
+                    if (felt < 2) scores[r * columns + c] = outline(NEAREST + c * step, NEAREST + r * step, 16)
                 }
             }
             val found = ArrayList<Spot>()
@@ -437,7 +448,8 @@ object PoolDetector {
     /** Radius of the white ring. */
     private const val RING = 11.3f
     private val INNER = (-3..3).flatMap { i -> (-3..3).map { k -> i * 0.22f to k * 0.22f } }.filter { (i, k) -> sqrt(i * i + k * k) < 0.7f }
-    private val CROSS = listOf(-6 to -6, 6 to 6, -6 to 6, 6 to -6)
+    /** From the middle of a ball to four points of it. */
+    private const val CROSS = 6f
     private val MESSAGE = listOf(-106f to -22f, -106f to -40f, 548f to -22f, 548f to -40f, 200f to -20f)
     private val BAR_SIDES = floatArrayOf(-104f, -84f)
     private val BAR_HUES = listOf(Triple(0.05f, 50f, 100f), Triple(0.43f, 15f, 65f), Triple(0.94f, 0f, 30f))

@@ -220,17 +220,17 @@ object ChessDetector {
      * @param side my color, or 0 to guess it from the pieces
      */
     fun read(f: Frame, g: ChessGrid, side: Int, looks: ChessLooks = ChessLooks.USUAL): ChessSight? {
-        val cells = List(64) { look(f, g, it) }
+        val cells = Parallel.map(64) { look(f, g, it) }
         val taken = cells.filter { it.isTaken }
         if (taken.size !in 2..32) return null
         // Two groups of colors: the lightest one is white.
         val (white, black) = looks.colors ?: groups(taken.map { it.color })
+        val pieces = Parallel.map(64) { i -> cells[i].takeIf { it.isTaken }?.let { recognize(it, looks.outlines) } }
         val unclear = HashSet<Int>()
         val kinds = IntArray(64)
         for ((i, cell) in cells.withIndex()) {
             if (cell.isDoubtful) unclear.add(i)
-            if (!cell.isTaken) continue
-            val (kind, isClear) = recognize(cell, looks.outlines)
+            val (kind, isClear) = pieces[i] ?: continue
             if (!isClear) unclear.add(i)
             val toWhite = gap(cell.color, white)
             val toBlack = gap(cell.color, black)
@@ -303,18 +303,21 @@ object ChessDetector {
         /** With a piece that may be a bit aside. */
         fun distance(other: FloatArray): Float {
             var best = Float.MAX_VALUE
-            for (dy in -1..1) for (dx in -1..1) best = minOf(best, distance(outline, other, dx, dy))
+            for (dy in -1..1) for (dx in -1..1) best = minOf(best, distance(outline, other, dx, dy, best))
             return best
         }
 
         companion object {
-            /** How many parts differ. */
-            fun distance(a: FloatArray, b: FloatArray, dx: Int, dy: Int): Float {
+            /** How many parts differ, or any number above [most]. */
+            fun distance(a: FloatArray, b: FloatArray, dx: Int, dy: Int, most: Float = Float.MAX_VALUE): Float {
                 var sum = 0f
-                for (y in 0 until CELLS) for (x in 0 until CELLS) {
-                    val at = if (x + dx in 0 until CELLS && y + dy in 0 until CELLS) a[(y + dy) * CELLS + x + dx] else 0f
-                    val gap = at - b[y * CELLS + x]
-                    sum += gap * gap
+                for (y in 0 until CELLS) {
+                    for (x in 0 until CELLS) {
+                        val at = if (x + dx in 0 until CELLS && y + dy in 0 until CELLS) a[(y + dy) * CELLS + x + dx] else 0f
+                        val gap = at - b[y * CELLS + x]
+                        sum += gap * gap
+                    }
+                    if (sum > most) break
                 }
                 return sum
             }

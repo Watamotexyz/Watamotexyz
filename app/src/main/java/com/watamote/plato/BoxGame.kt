@@ -10,15 +10,21 @@ import com.watamote.plato.core.BoxLayout
 import com.watamote.plato.core.BoxMove
 import com.watamote.plato.core.BoxOutlook
 import com.watamote.plato.core.BoxReading
+import com.watamote.plato.core.BoxScores
 import com.watamote.plato.core.BoxTurns
 import com.watamote.plato.core.ChessDetector
 import com.watamote.plato.core.Frame
+import com.watamote.plato.core.Memo
+import com.watamote.plato.core.Turn
 
 /** Dots and boxes, "petits carrés": whoever closes a box gets it and plays again. */
 class BoxGame(host: Host) : Game(host) {
     override val kind = GameKind.BOXES
 
     private val presence = Presence()
+    private val places = Memo<BoxGrid?>()
+    private val readings = Memo<BoxReading>()
+    private val allScores = Memo<BoxScores?>()
     /** For the size of the board that is played the most often, until another one comes. */
     private var brain = BoxBrain(BoxLayout(5, 5), host::later)
     private var grid: BoxGrid? = null
@@ -54,12 +60,12 @@ class BoxGame(host: Host) : Game(host) {
             return Look.ABSENT
         }
         val frame = sight.frame ?: return Look.ABSENT
-        val found = BoxDetector.findGrid(frame, grid) ?: return Look.ABSENT
+        val found = find(frame) ?: return Look.ABSENT
         // An almost empty chess board looks the same.
         if (found !== grid && ChessDetector.find(frame) != null) return Look.ABSENT
         grid = found
-        val seen = BoxDetector.read(frame, found, turn)
-        val scores = sight.sharp(Area(0, 0, frame.width, turn.y.toInt()))?.let { BoxDetector.scores(it, turn, host.scale) }
+        val seen = read(frame, found, turn)
+        val scores = sight.sharp(Area(0, 0, frame.width, turn.y.toInt()))?.let { top -> allScores.of(top, turn) { BoxDetector.scores(top, turn, host.scale) } }
         val isRight = scores == null || scores.mine + scores.theirs == BoxDetector.closed(found.layout, seen.board.drawn)
         val now = if (scores == null || !isRight) seen else BoxReading(seen.board.copy(lead = scores.mine - scores.theirs), seen.isSure)
         if (now.board != reading?.board) readingSince = sight.time
@@ -75,6 +81,10 @@ class BoxGame(host: Host) : Game(host) {
         }
         return if (sight.time - readingSince >= wait) Look.READY else Look.MOVING
     }
+
+    private fun find(frame: Frame) = places.of(frame, grid) { BoxDetector.findGrid(frame, grid) }
+
+    private fun read(frame: Frame, grid: BoxGrid, turn: Turn) = readings.of(frame, grid, turn) { BoxDetector.read(frame, grid, turn) }
 
     override fun think(asked: Boolean) {
         val layout = grid?.layout ?: return host.rest()
@@ -143,10 +153,10 @@ class BoxGame(host: Host) : Game(host) {
         }
         overSince = 0
         val frame = sight.frame ?: return
-        val isThere = BoxDetector.findGrid(frame, g) != null
+        val isThere = find(frame) != null
         if (presence.isGone(isThere, sight.time)) return host.reset()
         if (!isThere) return
-        val now = BoxDetector.read(frame, g, turn).board
+        val now = read(frame, g, turn).board
         if (now.drawn != before.drawn && now.drawn != mirage?.drawn) {
             // Our own drawing is over the board: a line that is hard to see can come and go.
             if (now.drawn != other?.drawn) otherSince = sight.time
@@ -165,18 +175,18 @@ class BoxGame(host: Host) : Game(host) {
     }
 
     private companion object {
-        const val BUDGET_MS = 700L
-        /** With that many lines left, the winner is about to be known: a little more time often tells who. */
+        const val BUDGET_MS = 350L
+        /** With that many lines left, the winner is about to be known. Less time there loses games against a strong player. */
         val DECISIVE = 34..46
         const val LONG_BUDGET_MS = 1800L
-        const val SURE_MS = 60L
+        const val SURE_MS = 50L
         /** Nothing is known yet of this game: a line may still be about to show. */
-        const val FIRST_MS = 400L
+        const val FIRST_MS = 250L
         const val UNSURE_MS = 900L
         /** When the lines say that it is not my turn, and the header that it is. */
         const val LATE_MS = 4000L
-        const val OTHER_MS = 250L
+        const val OTHER_MS = 200L
         const val ODD_MS = 1500L
-        const val OVER_MS = 100L
+        const val OVER_MS = 60L
     }
 }

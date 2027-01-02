@@ -96,7 +96,7 @@ class PoolGame(host: Host) : Game(host) {
     private var roll: Roll? = null
     private var lastLesson = "aucun"
 
-    override val pace = 120L
+    override val pace = 80L
 
     override val area get() = scene?.place?.let {
         // The power bar is at the left of the table.
@@ -470,14 +470,14 @@ class PoolGame(host: Host) : Game(host) {
         const val LESSONS = "lessons"
         val POCKETS = listOf("en haut à gauche", "en haut à droite", "au milieu à gauche", "au milieu à droite", "en bas à gauche", "en bas à droite")
         const val CHOOSE = "Touche une de tes billes\n(la noire si personne n'en a encore)"
-        const val STILL_MS = 150L
+        const val STILL_MS = 90L
         /** Longer than the header takes to follow a shot. */
         const val UNCLEAR_MS = 2500L
         /** After that long without a look, nobody knows whether something moved. One look can take a second on a slow phone. */
         const val FORGOTTEN_MS = 4000L
         /** How long the other player may take before their shot shows. */
         const val LATE_MS = 4000L
-        const val THINK_MS = 700L
+        const val THINK_MS = 450L
         /** In units of the table: the cue ball is where it has to be. */
         const val CLOSE = 12f
         /** Such a difference in the chance to win is not worth moving the cue ball. */

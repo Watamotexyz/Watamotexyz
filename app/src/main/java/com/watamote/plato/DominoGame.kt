@@ -16,6 +16,7 @@ import com.watamote.plato.core.DominoSolver
 import com.watamote.plato.core.DominoState
 import com.watamote.plato.core.DominoTracker
 import com.watamote.plato.core.Frame
+import com.watamote.plato.core.Memo
 import kotlin.math.roundToInt
 
 /** Dominoes: which tile to play, and at which end of the line. */
@@ -24,6 +25,9 @@ class DominoGame(host: Host) : Game(host) {
 
     private val tracker = DominoTracker(host.options.dominoFives)
     private val solver = DominoSolver()
+
+    private val places = Memo<DominoBoard?>()
+    private val sights = Memo<DominoSight?>()
 
     /** Where the board is in the frame. */
     private var board: DominoBoard? = null
@@ -64,7 +68,7 @@ class DominoGame(host: Host) : Game(host) {
         // The whole screen has to be read: not that often when something else is there.
         if (board == null && !asked && sight.time - searchedAt < SEARCH_MS) return Look.ABSENT
         searchedAt = sight.time
-        val found = sight.frame?.let { DominoDetector.findBoard(it) }
+        val found = sight.frame?.let { frame -> places.of(frame) { DominoDetector.findBoard(frame) } }
         if (found == null) {
             // A tile may have been in the way.
             if (sight.time - boardAt > GONE_MS) board = null
@@ -79,7 +83,7 @@ class DominoGame(host: Host) : Game(host) {
             if (asked) host.message("Ce n'est pas ton tour", textY(found))
             return Look.ABSENT
         }
-        val now = sight.sharp(Area(0, 0, sight.frame!!.width, sight.frame!!.height))?.let { DominoDetector.read(it, found.scaled(host.scale)) }
+        val now = sight.sharp(Area(0, 0, sight.frame!!.width, sight.frame!!.height))?.let { sharp -> sights.of(sharp, found) { DominoDetector.read(sharp, found.scaled(host.scale)) } }
         val whole = now?.let { if (it.isWhole) it else it.withAllTiles() } ?: return trouble(sight.time, found)
         if (seen?.isLike(whole) != true) {
             seen = whole
@@ -217,14 +221,14 @@ class DominoGame(host: Host) : Game(host) {
     }
 
     private companion object {
-        const val SEARCH_MS = 400L
+        const val SEARCH_MS = 150L
         const val GONE_MS = 3000L
         /** The points may come a bit after the tile. */
-        const val STILL_MS = 150L
+        const val STILL_MS = 100L
         const val DOUBT_MS = 1500L
         const val PEEK_MS = 800L
         const val TROUBLE_MS = 4000L
-        const val CHECK_MS = 250L
-        const val BUDGET_MS = 550L
+        const val CHECK_MS = 200L
+        const val BUDGET_MS = 200L
     }
 }

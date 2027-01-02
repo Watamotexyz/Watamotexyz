@@ -17,6 +17,7 @@ import com.watamote.plato.core.BankrollState
 import com.watamote.plato.core.BankrollTracker
 import com.watamote.plato.core.Budget
 import com.watamote.plato.core.Frame
+import com.watamote.plato.core.Memo
 import com.watamote.plato.core.Pt
 import kotlin.math.roundToInt
 
@@ -26,7 +27,11 @@ class BankrollGame(host: Host) : Game(host) {
 
     private val facts = BankrollFacts.load(host.options.bankrollPrices)
     private val tracker = BankrollTracker(facts)
-    private val adviser = BankrollAdviser(facts)
+    private val adviser = BankrollAdviser(facts, threads = THREADS)
+
+    private val places = Memo<BankrollGrid?>()
+    private val allButtons = Memo<BankrollButtons>()
+    private val sights = Memo<BankrollSight?>()
 
     /** Where the board is in the frame. */
     private var grid: BankrollGrid? = null
@@ -45,7 +50,7 @@ class BankrollGame(host: Host) : Game(host) {
     /** Looks that did not find the same buttons as before. */
     private var misses = 0
 
-    override val pace = 150L
+    override val pace = 80L
 
     override val area get() = grid?.let {
         Area(0, (it.top - 100 * it.unit).toInt(), (BankrollGrid.WIDTH * it.unit).toInt(), (it.top + 978 * it.unit).toInt())
@@ -53,7 +58,7 @@ class BankrollGame(host: Host) : Game(host) {
 
     override fun warmUp() {
         val start = BankrollState(intArrayOf(600, 700), intArrayOf(2, 9), turnsLeft = 28)
-        BankrollAdviser(BankrollFacts()).roll(start, Budget.ofMillis(1500))
+        BankrollAdviser(BankrollFacts(), threads = THREADS).roll(start, Budget.ofMillis(1500))
     }
 
     override fun placeForText(frame: Frame) = BankrollDetector.findGrid(frame, grid)?.let(::textY)
@@ -68,9 +73,9 @@ class BankrollGame(host: Host) : Game(host) {
         searchedAt = sight.time
         val frame = sight.frame ?: return leave()
         val before = grid
-        val found = BankrollDetector.findGrid(frame, before) ?: return leave()
+        val found = find(frame) ?: return leave()
         grid = found
-        val now = BankrollDetector.findButtons(frame, found)
+        val now = buttons(frame, found)
         if (before?.isDark != found.isDark || !now.isLike(buttons)) {
             buttonsSince = sight.time
             seen = null
@@ -98,12 +103,16 @@ class BankrollGame(host: Host) : Game(host) {
         }
     }
 
+    private fun find(frame: Frame) = places.of(frame, grid) { BankrollDetector.findGrid(frame, grid) }
+
+    private fun buttons(frame: Frame, grid: BankrollGrid) = allButtons.of(frame, grid) { BankrollDetector.findButtons(frame, grid) }
+
     private fun unknown() = if (seen?.at?.get(0).let { it == Bankroll.JAIL || it == Bankroll.AUCTION }) Look.READY else Look.ABSENT
 
     private fun read(sight: Sight, frame: Frame, found: BankrollGrid, now: BankrollButtons): BankrollSight? {
         seenAt = sight.time
         val sharp = sight.sharp(Area(0, 0, frame.width, frame.height)) ?: return null
-        return BankrollDetector.read(sharp, found.scaled(host.scale), now.scaled(host.scale))
+        return sights.of(sharp, found, now) { BankrollDetector.read(sharp, found.scaled(host.scale), now.scaled(host.scale)) }
     }
 
     private fun leave(): Look {
@@ -265,8 +274,8 @@ class BankrollGame(host: Host) : Game(host) {
     override fun follow(sight: Sight) {
         val frame = sight.frame ?: return
         val shown = seen ?: return done()
-        val found = if (sight.turn == null) BankrollDetector.findGrid(frame, grid) else null
-        val now = found?.let { BankrollDetector.findButtons(frame, it) }
+        val found = if (sight.turn == null) find(frame) else null
+        val now = found?.let { buttons(frame, it) }
         if (now == null || found.isDark != shown.grid.isDark || !now.isLike(buttons)) {
             if (++misses >= 2) done()
             return
@@ -285,11 +294,11 @@ class BankrollGame(host: Host) : Game(host) {
     }
 
     private companion object {
-        const val SEARCH_MS = 400L
-        const val STILL_MS = 100L
+        const val SEARCH_MS = 150L
+        const val STILL_MS = 60L
         const val UNKNOWN_MS = 500L
-        const val CHECK_MS = 700L
+        const val CHECK_MS = 500L
         const val TROUBLE_MS = 4000L
-        const val BUDGET_MS = 700L
+        const val BUDGET_MS = 300L
     }
 }

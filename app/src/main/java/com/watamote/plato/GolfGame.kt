@@ -15,6 +15,7 @@ import com.watamote.plato.core.Ending
 import com.watamote.plato.core.Failure
 import com.watamote.plato.core.Frame
 import com.watamote.plato.core.Ground
+import com.watamote.plato.core.Memo
 import com.watamote.plato.core.Plan
 import com.watamote.plato.core.PowerModel
 import com.watamote.plato.core.Pt
@@ -67,6 +68,9 @@ class GolfGame(host: Host) : Game(host) {
         ?: PowerModel.load(settings.getString(OLD, null).orEmpty(), doubt = 0.25f)
     private val arrows = ArrowScale.load(settings.getString(ARROWS, "").orEmpty())
 
+    private val arenas = Memo<Blob?>()
+    private val balls = Memo<Pt?>()
+
     private var badgeColor: Int? = null
     private var tappedColor: Int? = null
     private var ballHint: Pt? = null
@@ -105,11 +109,13 @@ class GolfGame(host: Host) : Game(host) {
     private var lastWritten: Int? = null
 
     /** It checks where the ball is only now and then, and follows the images by itself. */
-    override val pace = 200L
+    override val pace = 150L
 
     override val area get() = course?.arena?.let { Area(it.minX, it.minY, it.maxX + 1, it.maxY + 1) }
 
     override fun placeForText(frame: Frame) = SceneDetector.findArena(frame)?.let { textY(it) }
+
+    private fun arenaOf(frame: Frame) = arenas.of(frame) { SceneDetector.findArena(frame) }
 
     override fun look(sight: Sight, asked: Boolean): Look {
         turn = sight.turn
@@ -117,16 +123,17 @@ class GolfGame(host: Host) : Game(host) {
             // My turn starts under a bubble that hides a part of the course.
             if (course != null && sight.time - beforeAt > BEFORE_MS) {
                 beforeAt = sight.time
-                before = sight.frame?.takeIf { now -> SceneDetector.findArena(now)?.let { !SceneDetector.isAnnouncing(now, it) } == true }
+                before = sight.frame?.takeIf { now -> arenaOf(now)?.let { !SceneDetector.isAnnouncing(now, it) } == true }
             }
             ballAt = null
             ballSince = sight.time
             return Look.ABSENT
         }
         var now = sight.frame ?: return Look.ABSENT
-        val arena = SceneDetector.findArena(now) ?: return Look.ABSENT
+        val arena = arenaOf(now) ?: return Look.ABSENT
         val wasAt = ballAt
-        val ball = (tappedColor ?: turn?.ballColor ?: badgeColor)?.let { SceneDetector.locateBall(now, arena, it) }
+        val seen = now
+        val ball = (tappedColor ?: turn?.ballColor ?: badgeColor)?.let { color -> balls.of(seen, color) { SceneDetector.locateBall(seen, arena, color) } }
         ballAt = ball
         if (if (ball == null || wasAt == null) ball != wasAt else distance(ball, wasAt) >= 1.5f) ballSince = sight.time
         if (SceneDetector.isAnnouncing(now, arena)) {
@@ -166,6 +173,8 @@ class GolfGame(host: Host) : Game(host) {
                 Log.d(TAG, "planning took ${SystemClock.uptimeMillis() - started} ms")
                 if (plan == null) host.message("Pas de tir trouvé", textY(scene.arena))
                 else host.present(this, needsTurn = turn != null) {
+                    // Planning can take so long that another game has started.
+                    if (host.grab()?.let(::arenaOf) == null) return@present host.reset()
                     onOwnTurn = turn != null
                     show(Advice(scene, plan, (plan.percent * (1 + host.options.golfCorrection / 100f)).coerceIn(1f, 100f)))
                 }
@@ -494,7 +503,7 @@ class GolfGame(host: Host) : Game(host) {
         const val BEFORE_MS = 200L
         /** Longer ago, the other player may have moved something. */
         const val RECENT_MS = 3000L
-        const val RESTING_MS = 120L
+        const val RESTING_MS = 70L
         const val AIM_NS = 40_000_000L
         const val ROLL_NS = 14_000_000L
         const val GIVEN_UP_MS = 1000L

@@ -492,7 +492,7 @@ class PoolSolver(private val physics: PoolPhysics, private val doubt: Float = 1f
         const val SEEN = 0.2f
         const val LONGEST_MS = 800L
         /** On a slow phone, something has to be left for the next step. */
-        const val FIRST_MS = 300L
+        const val FIRST_MS = 200L
         const val MOST = 60
         const val ROUGH = 20
         const val DIRECTIONS = 1440

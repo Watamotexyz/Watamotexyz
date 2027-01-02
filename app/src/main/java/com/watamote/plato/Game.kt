@@ -6,7 +6,6 @@ import android.os.SystemClock
 import com.watamote.plato.core.Area
 import com.watamote.plato.core.Frame
 import com.watamote.plato.core.Pt
-import com.watamote.plato.core.SceneDetector
 import com.watamote.plato.core.Turn
 import kotlin.LazyThreadSafetyMode.NONE
 
@@ -50,17 +49,20 @@ interface Host {
     fun ask(game: Game, prompt: String)
 }
 
-/** The screen at some moment. Each part is only read when it is needed. */
+/** The screen at some moment. Each part is only read when it is needed, and stays the same [Frame] until it changes. */
 class Sight(private val capture: ScreenCapture) {
     /** In milliseconds, like [SystemClock.uptimeMillis]. */
     val time = SystemClock.uptimeMillis()
-    /** "À votre tour" in the header, that most games have. */
-    val turn: Turn? by lazy(NONE) { capture.grab(capture.header)?.let { SceneDetector.detectTurn(it, it.height) } }
+    /** See [ScreenCapture.turn]. */
+    val turn: Turn? by lazy(NONE) { capture.turn }
     val frame: Frame? by lazy(NONE) { capture.grab() }
 
     /** A part of the [frame], with every pixel of the screen. */
     fun sharp(area: Area): Frame? = capture.grabSharp(area)
 }
+
+/** How many threads can think at the same time without slowing down the game. */
+internal val THREADS = (Runtime.getRuntime().availableProcessors() - 2).coerceIn(1, 4)
 
 /** One of the games that we know how to play. */
 abstract class Game(protected val host: Host) {
@@ -76,7 +78,7 @@ abstract class Game(protected val host: Host) {
     abstract val kind: GameKind
 
     /** At least that many milliseconds between two calls to [follow]. */
-    open val pace = 90L
+    open val pace = 50L
 
     /** The part of the frame that our button must not hide, as far as the last [look] knows. */
     abstract val area: Area?

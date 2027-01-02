@@ -9,7 +9,9 @@ import com.watamote.plato.core.FourDetector
 import com.watamote.plato.core.FourGrid
 import com.watamote.plato.core.FourSolver
 import com.watamote.plato.core.Frame
+import com.watamote.plato.core.Memo
 import com.watamote.plato.core.Outlook
+import com.watamote.plato.core.Turn
 
 /** "Puissance 4". */
 class FourGame(host: Host) : Game(host) {
@@ -17,6 +19,8 @@ class FourGame(host: Host) : Game(host) {
 
     private val brain = FourBrain(host::later)
     private val presence = Presence()
+    private val places = Memo<FourGrid?>()
+    private val boards = Memo<FourBoard?>()
     private var grid: FourGrid? = null
     /** The pieces as they are now, and since when. */
     private var board: FourBoard? = null
@@ -45,10 +49,10 @@ class FourGame(host: Host) : Game(host) {
             return Look.ABSENT
         }
         val frame = sight.frame ?: return Look.ABSENT
-        val found = FourDetector.findGrid(frame, grid) ?: return Look.ABSENT
+        val found = find(frame) ?: return Look.ABSENT
         grid = found
         val before = board
-        val now = FourDetector.read(frame, found, turn)
+        val now = read(frame, found, turn)
         board = now
         if (now == null) {
             // For that long, it is not just a piece falling.
@@ -74,6 +78,10 @@ class FourGame(host: Host) : Game(host) {
         }
         return if (sight.time - boardSince >= pause) Look.READY else Look.MOVING
     }
+
+    private fun find(frame: Frame) = places.of(frame, grid) { FourDetector.findGrid(frame, grid) }
+
+    private fun read(frame: Frame, grid: FourGrid, turn: Turn) = boards.of(frame, grid, turn) { FourDetector.read(frame, grid, turn) }
 
     override fun think(asked: Boolean) {
         val now = board ?: return host.rest()
@@ -150,8 +158,8 @@ class FourGame(host: Host) : Game(host) {
         }
         overSince = 0
         val frame = sight.frame ?: return
-        val found = FourDetector.findGrid(frame, grid)
-        val now = found?.let { FourDetector.read(frame, it, turn) }
+        val found = find(frame)
+        val now = found?.let { read(frame, it, turn) }
         if (now != null && now != shown) return played()
         if (presence.isGone(found != null, sight.time)) host.reset()
     }
@@ -165,9 +173,9 @@ class FourGame(host: Host) : Game(host) {
         /** Rarely needed: only to be sure of the result, whatever the phone. */
         const val BUDGET_MS = 6000L
         const val TROUBLE_MS = 4000L
-        const val STILL_MS = 120L
-        const val EMPTY_MS = 300L
+        const val STILL_MS = 80L
+        const val EMPTY_MS = 200L
         const val LATE_MS = 4000L
-        const val OVER_MS = 100L
+        const val OVER_MS = 60L
     }
 }

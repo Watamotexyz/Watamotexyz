@@ -15,7 +15,7 @@ import kotlin.math.sin
  * @param left of the first dot, like [top]
  * @param pitch distance between two dots
  */
-class BoxGrid(val columns: Int, val rows: Int, val left: Float, val top: Float, val pitch: Float) {
+data class BoxGrid(val columns: Int, val rows: Int, val left: Float, val top: Float, val pitch: Float) {
     val layout = BoxLayout(columns, rows)
     val bottom get() = top + rows * pitch
 

@@ -23,8 +23,8 @@ internal class PoolNumbers(private val picture: PoolDetector.Picture) {
         if (spots.isEmpty()) return balls
         // No more than there are numbers: the doubtful ones are last.
         val seen = spots.sortedByDescending { it.score }.take(PoolTable.BALLS)
-        val cost = seen.map { spot ->
-            val look = look(spot.x, spot.y)
+        val looks = Parallel.map(seen.size) { look(seen[it].x, seen[it].y) }
+        val cost = seen.zip(looks) { spot, look ->
             FloatArray(PoolTable.BALLS) { number ->
                 var c = cost(look, number)
                 if (before != null) {
@@ -34,31 +34,54 @@ internal class PoolNumbers(private val picture: PoolDetector.Picture) {
                 c
             }
         }
-        // The cheapest way to give a different number to each ball.
-        val best = FloatArray(1 shl PoolTable.BALLS) { Float.MAX_VALUE }
-        val last = ByteArray(1 shl PoolTable.BALLS)
-        best[0] = 0f
-        for (used in best.indices) {
-            if (best[used] == Float.MAX_VALUE) continue
-            val ball = Integer.bitCount(used)
-            if (ball == seen.size) continue
-            for (number in 0 until PoolTable.BALLS) {
-                if (used shr number and 1 != 0) continue
-                val next = used or (1 shl number)
-                val sum = best[used] + cost[ball][number]
-                if (sum < best[next]) {
-                    best[next] = sum
-                    last[next] = number.toByte()
+        val numbers = cheapest(cost)
+        for ((ball, number) in numbers.withIndex()) if (cost[ball][number] < NOT_A_BALL) balls.put(number, seen[ball].x, seen[ball].y)
+        return balls
+    }
+
+    /**
+     * The cheapest way to give a different number to each ball: each one in turn takes the number that
+     * suits it, and those that had it move to another one when that costs less.
+     */
+    private fun cheapest(cost: List<FloatArray>): IntArray {
+        val size = PoolTable.BALLS
+        // What each ball and each number adds to all of their costs; the last number stands for a ball that has none yet.
+        val ofBall = DoubleArray(cost.size)
+        val ofNumber = DoubleArray(size + 1)
+        val owner = IntArray(size + 1) { -1 }
+        for (ball in cost.indices) {
+            owner[size] = ball
+            val least = DoubleArray(size) { Double.MAX_VALUE }
+            val from = IntArray(size) { size }
+            val isDone = BooleanArray(size + 1)
+            var at = size
+            while (owner[at] >= 0) {
+                isDone[at] = true
+                var next = -1
+                for (number in 0 until size) {
+                    if (isDone[number]) continue
+                    val more = cost[owner[at]][number] - ofBall[owner[at]] - ofNumber[number]
+                    if (more < least[number]) {
+                        least[number] = more
+                        from[number] = at
+                    }
+                    if (next < 0 || least[number] < least[next]) next = number
                 }
+                val step = least[next]
+                for (number in 0..size) {
+                    if (isDone[number]) {
+                        ofBall[owner[number]] += step
+                        ofNumber[number] -= step
+                    } else if (number < size) least[number] -= step
+                }
+                at = next
+            }
+            while (at != size) {
+                owner[at] = owner[from[at]]
+                at = from[at]
             }
         }
-        var used = best.indices.filter { Integer.bitCount(it) == seen.size }.minBy { best[it] }
-        for (ball in seen.indices.reversed()) {
-            val number = last[used].toInt()
-            if (cost[ball][number] < NOT_A_BALL) balls.put(number, seen[ball].x, seen[ball].y)
-            used = used and (1 shl number).inv()
-        }
-        return balls
+        return IntArray(cost.size).also { out -> for (number in 0 until size) if (owner[number] >= 0) out[owner[number]] = number }
     }
 
     private fun cost(look: Look, number: Int): Float {

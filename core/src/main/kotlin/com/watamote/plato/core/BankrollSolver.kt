@@ -2,7 +2,6 @@ package com.watamote.plato.core
 
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
 /** Something that I can do in a game of Bankroll. */
 sealed interface BankrollAction {
@@ -32,35 +31,18 @@ class BankrollChoice(val action: BankrollAction, val chance: Float, val doubt: F
  * for each choice. The other players then buy all that they can, and I do what wins most often
  * against them.
  */
-class BankrollSolver(private val facts: BankrollFacts) {
+class BankrollSolver(private val facts: BankrollFacts, private val threads: Int = 1) {
     /**
      * @param games for each choice, when there is enough time
      * @return the best choice first
      */
     fun compare(state: BankrollState, actions: List<BankrollAction>, budget: Budget, games: Int = 10_000): List<BankrollChoice> {
-        val table = Table(state, facts)
-        val wins = FloatArray(actions.size)
-        /** Squares of the differences with the first one. */
-        val gaps = FloatArray(actions.size)
-        var played = 0
-        while (played < games) {
-            var first = 0f
-            for (i in actions.indices) {
-                val won = table.play(actions[i], played.toLong())
-                if (i == 0) first = won
-                wins[i] += won
-                gaps[i] += (won - first) * (won - first)
-            }
-            played++
-            if (played % 50 == 0 && (budget.isOver || played >= 2000 && isClear(wins, gaps))) break
+        val race = Race(actions.size)
+        race.run(budget, games, threads) {
+            val table = Table(state, facts)
+            Race.Table { choice, game -> table.play(actions[choice], game.toLong()) }
         }
-        return actions.indices.map { BankrollChoice(actions[it], wins[it] / played, sqrt(gaps[it]) / played) }.sortedByDescending { it.chance }
-    }
-
-    /** Whether more games cannot change which one is the best. */
-    private fun isClear(wins: FloatArray, gaps: FloatArray): Boolean {
-        val best = wins.indices.maxByOrNull { wins[it] }!!
-        return wins.indices.all { it == best || wins[best] - wins[it] > 4 * (sqrt(gaps[it]) + sqrt(gaps[best])) }
+        return actions.indices.map { BankrollChoice(actions[it], race.chance(it), race.doubt(it)) }.sortedByDescending { it.chance }
     }
 
     /** What is worth comparing before I roll. */

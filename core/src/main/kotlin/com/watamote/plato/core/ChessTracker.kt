@@ -105,7 +105,7 @@ class ChessTracker {
 
     private companion object {
         /** What moves goes from one square to the next faster than that. */
-        const val STILL_MS = 110L
+        const val STILL_MS = 80L
         /** Before trusting something strange. */
         const val DOUBT_MS = 450L
         const val TROUBLE_MS = 3000L

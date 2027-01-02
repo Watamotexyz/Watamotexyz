@@ -7,7 +7,7 @@ import kotlin.math.roundToInt
  * Where dominoes are played on the screen: a square.
  * @param unit pixels for one pixel of a screen that is 720 wide, where everything was measured
  */
-class DominoBoard(
+data class DominoBoard(
     val top: Float, val unit: Float,
     /** Where the time runs: under the board for me, above it for the other player. */
     val isMyTurn: Boolean,
@@ -238,6 +238,8 @@ object DominoDetector {
      */
     fun read(f: Frame, board: DominoBoard): DominoSight? {
         val u = board.unit
+        val boneyard = Parallel.start { readBoneyard(f, board) }
+        val scores = Parallel.start { readScores(f, board) }
         val hand = readHand(f, board)
         if (hand.isEmpty()) return null
         // Those that cannot be played are darker.
@@ -255,7 +257,7 @@ object DominoDetector {
         val line = connect(tiles) ?: return null
         val full = tiles.firstOrNull()?.color ?: color
         val bright = hand.filter { it.color.near(full, 90) }.fold(0) { m, t -> m or (1 shl t.number) }
-        return DominoSight(board, hand, bright, line, countTheirs(f, u), readBoneyard(f, board), readScores(f, board))
+        return DominoSight(board, hand, bright, line, countTheirs(f, u), boneyard.value, scores.value)
     }
 
     /** The tiles in my hand, from left to right and row by row. */
@@ -265,19 +267,23 @@ object DominoDetector {
         if (area.height < 40 * u) return emptyList()
         // The most common colors there: one of them is the background, the other ones those of the tiles.
         val counts = IntArray(4096)
+        val sums = IntArray(3 * counts.size)
         for (y in area.top until area.bottom) for (x in area.left until area.right) {
             val c = f.pixels[y * f.width + x]
-            counts[(c.red shr 4 shl 8) or (c.green shr 4 shl 4) or (c.blue shr 4)]++
+            val bin = (c.red shr 4 shl 8) or (c.green shr 4 shl 4) or (c.blue shr 4)
+            counts[bin]++
+            sums[3 * bin] += c.red
+            sums[3 * bin + 1] += c.green
+            sums[3 * bin + 2] += c.blue
         }
-        val tiles = ArrayList<DominoTile>()
-        val tried = ArrayList<Int>()
+        val colors = ArrayList<Int>()
         for (bin in counts.indices.sortedByDescending { counts[it] }.take(8)) {
-            if (counts[bin] < 300 * u * u) break
-            val c = mean(f, area, bin)
-            if (tried.any { it.near(c, 90) }) continue
-            tried.add(c)
-            tiles.addAll(findTiles(f, area, c, 30 * u, strict = false).orEmpty())
+            val n = counts[bin]
+            if (n < 300 * u * u) break
+            val c = argb(sums[3 * bin] / n, sums[3 * bin + 1] / n, sums[3 * bin + 2] / n)
+            if (colors.none { it.near(c, 90) }) colors.add(c)
         }
+        val tiles = Parallel.map(colors.size) { findTiles(f, area, colors[it], 30 * u, strict = false).orEmpty() }.flatten()
         // Those that can be played are a bit higher than the other ones of their row.
         val rows = ArrayList<ArrayList<DominoTile>>()
         for (t in tiles.sortedBy { it.area.top }) {
@@ -285,22 +291,6 @@ object DominoDetector {
             rows.last().add(t)
         }
         return rows.flatMap { row -> row.sortedBy { it.area.left } }
-    }
-
-    private fun mean(f: Frame, area: Area, bin: Int): Int {
-        var r = 0L
-        var g = 0L
-        var b = 0L
-        var n = 0
-        for (y in area.top until area.bottom) for (x in area.left until area.right) {
-            val c = f.pixels[y * f.width + x]
-            if ((c.red shr 4 shl 8) or (c.green shr 4 shl 4) or (c.blue shr 4) != bin) continue
-            r += c.red
-            g += c.green
-            b += c.blue
-            n++
-        }
-        return argb((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
     }
 
     /**
@@ -504,12 +494,12 @@ object DominoDetector {
     }
 
     /** White letters, on a background that may change a bit. */
-    private fun letters(f: Frame, area: Area): (Int) -> Float {
+    private fun letters(f: Frame, area: Area): Shade {
         val lights = ArrayList<Int>()
         for (y in area.top until minOf(area.bottom, f.height) step 3) for (x in area.left until area.right step 3) lights.add(darkest(f.at(x, y)))
         lights.sort()
         val back = lights.getOrElse(lights.size / 2) { 0 }.coerceAtMost(200)
-        return { ((darkest(it) - back) / (250f - back)).coerceIn(0f, 1f) }
+        return Shade { ((darkest(it) - back) / (250f - back)).coerceIn(0f, 1f) }
     }
 
     private fun darkest(c: Int) = minOf(c.red, c.green, c.blue)
@@ -526,7 +516,7 @@ object DominoDetector {
         val area = Area((410 * u).toInt(), (y - 30 * u).toInt().coerceAtLeast(0), (632 * u).toInt(), (y + 30 * u).toInt().coerceAtMost(f.height))
         if (area.height < 40 * u) return null
         val ink = letters(f, area)
-        val text = Ink(area.width, area.height, FloatArray(area.width * area.height) { ink(f.pixels[(area.top + it / area.width) * f.width + area.left + it % area.width]) })
+        val text = Ink(area.width, area.height, FloatArray(area.width * area.height) { ink.of(f.pixels[(area.top + it / area.width) * f.width + area.left + it % area.width]) })
         val tall = text.shapes.filter { it.height > 28 * u && it.height < 46 * u && it.width < 40 * u }.sortedBy { it.x0 }
         val slash = tall.indexOfFirst { text.isSlash(it) }
         if (slash < 1) return null

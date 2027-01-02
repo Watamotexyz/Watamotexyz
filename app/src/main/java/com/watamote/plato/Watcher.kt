@@ -1,6 +1,7 @@
 package com.watamote.plato
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.graphics.RectF
 import android.os.Handler
 import android.os.SystemClock
@@ -8,6 +9,7 @@ import android.util.Log
 import com.watamote.plato.core.Area
 import com.watamote.plato.core.Frame
 import com.watamote.plato.core.Pt
+import com.watamote.plato.core.Rehearsal
 
 /**
  * Follows what happens in Plato. It looks at the screen every time something changes there: as soon
@@ -38,7 +40,7 @@ class Watcher(
     )
     /** The one on screen, or the last one that was: the others are looked for after it. */
     @Volatile private var game: Game = games[0]
-    private var mode = Mode.WAITING
+    @Volatile private var mode = Mode.WAITING
     /** The panel hides a part of the game: nothing is done until it is closed. */
     private var isPaused = false
     /** Nothing to say until something changes on the screen. */
@@ -98,7 +100,25 @@ class Watcher(
     fun start() {
         capture.onImage = ::onImage
         worker.post(look)
-        later { games.filter(::isOn).forEach { it.warmUp() } }
+        // One by one: what a game asks for in the meantime comes in between. Mini golf takes the longest.
+        val on = games.filter(::isOn).sortedBy { it.kind == GameKind.GOLF }
+        for (g in on) later {
+            rehearse(g.kind)
+            g.warmUp()
+        }
+        for (g in on) later { rehearse(g.kind) }
+    }
+
+    private fun rehearse(kind: GameKind) {
+        // A real game needs the phone for itself.
+        if (mode != Mode.WAITING) return
+        val name = kind.name.lowercase()
+        val picture = Rehearsal.picture(name).use { BitmapFactory.decodeStream(it) }
+        val pixels = IntArray(picture.width * picture.height)
+        picture.getPixels(pixels, 0, picture.width, 0, 0, picture.width, picture.height)
+        val started = SystemClock.uptimeMillis()
+        val isRead = Rehearsal.read(name, Frame(picture.width, picture.height, pixels))
+        Log.d(TAG, "rehearsal: $name ${if (isRead) "" else "not "}read in ${SystemClock.uptimeMillis() - started} ms")
     }
 
     fun close() = games.forEach { it.close() }
@@ -390,13 +410,13 @@ class Watcher(
     private companion object {
         const val TAG = "PlatoHelper"
         /** Between two looks while the screen changes: when a game was there not long ago, and otherwise. */
-        const val PACE_MS = 40L
-        const val SLOW_PACE_MS = 150L
+        const val PACE_MS = 25L
+        const val SLOW_PACE_MS = 80L
         const val AWAKE_MS = 120_000L
         /** While it does not change. */
         const val IDLE_MS = 250L
         /** To see that something does not move any more. */
-        const val AGAIN_MS = 60L
+        const val AGAIN_MS = 25L
         const val PEEK_MS = 1000L
         const val HIDDEN_MS = 700L
         const val ASKED_MS = 1500L

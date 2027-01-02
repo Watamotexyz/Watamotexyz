@@ -37,6 +37,12 @@ class BankrollSolverTest {
     }
 
     @Test
+    fun knowsTheChancesWithoutAChoice() {
+        val even = state(listOf(1000, 1000), listOf("START", "START"), emptyList(), emptyList(), 30)
+        assertEquals(0.5f, solver.compare(even, listOf(BankrollAction.Roll), Budget.ofMillis(10_000)).single().chance, 0.15f)
+    }
+
+    @Test
     fun buildsOnACompleteColor() {
         val s = state(listOf(400, 300), listOf("START", "BEIJING"), mine + "RIO", theirs, 20)
         val actions = solver.beforeRolling(s)

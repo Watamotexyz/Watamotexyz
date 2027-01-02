@@ -5,22 +5,27 @@ import kotlin.math.abs
 /** A number written on the screen, where [area] is in pixels of the image it was read in. */
 internal class Written(val value: Int, val isMoney: Boolean, val area: Area)
 
+/** How much of a pixel is covered by letters, from 0 to 1. */
+internal fun interface Shade {
+    fun of(color: Int): Float
+}
+
 /** Finds numbers and amounts of money, such as "$1,050", in what is written on the screen. */
 internal object NumberReader {
     /**
-     * @param ink how much of a pixel is covered by the letters, from 0 to 1
      * @param digit height of a digit
      * @param font ten digits, and maybe [OpenSans.DOLLAR]
      * @return from left to right
      */
-    fun read(f: Frame, area: Area, digit: Float, font: List<FloatArray>, ink: (Int) -> Float): List<Written> {
+    fun read(f: Frame, area: Area, digit: Float, font: List<FloatArray>, ink: Shade): List<Written> {
         val a = Area(
             area.left.coerceIn(0, f.width), area.top.coerceIn(0, f.height), area.right.coerceIn(0, f.width), area.bottom.coerceIn(0, f.height)
         )
         if (a.width < 4 || a.height < 4) return emptyList()
-        val text = Ink(a.width, a.height, FloatArray(a.width * a.height) {
-            ink(f.pixels[(a.top + it / a.width) * f.width + a.left + it % a.width])
-        })
+        val covered = FloatArray(a.width * a.height)
+        var n = 0
+        for (y in a.top until a.bottom) for (i in y * f.width + a.left until y * f.width + a.right) covered[n++] = ink.of(f.pixels[i])
+        val text = Ink(a.width, a.height, covered)
         // What goes on after the right edge is not a digit any more.
         val tall = text.shapes.filter { it.height > 0.75f * digit && it.height < 1.4f * digit && it.width < 1.1f * digit && it.x1 < a.width }.sortedBy { it.x0 }
         val small = text.shapes.filter { it.height > 0.15f * digit && it.height < 0.5f * digit }

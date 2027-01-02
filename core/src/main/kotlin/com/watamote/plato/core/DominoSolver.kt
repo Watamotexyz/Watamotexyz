@@ -680,6 +680,6 @@ class DominoSolver(private val threads: Int = Runtime.getRuntime().availableProc
     }
 
     private companion object {
-        const val ENDGAME_MS = 350L
+        const val ENDGAME_MS = 100L
     }
 }

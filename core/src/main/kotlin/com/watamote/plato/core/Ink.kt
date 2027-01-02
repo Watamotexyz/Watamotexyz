@@ -20,7 +20,7 @@ internal class Ink(val w: Int, val h: Int, private val ink: FloatArray) {
 
     private fun findShapes(): List<Shape> {
         val found = ArrayList<Shape>()
-        val stack = IntArray(w * h)
+        val stack = Buffer.ints(w * h)
         for (start in ink.indices) {
             if (ink[start] < ENOUGH || shape[start] != 0) continue
             val id = found.size + 1
@@ -78,22 +78,73 @@ internal class Ink(val w: Int, val h: Int, private val ink: FloatArray) {
     /** Averages over [ROWS] rows of squares, [normalized]; [only] this shape and its blurred edge. */
     fun cells(middle: Float, y0: Float, y1: Float, columns: Int, only: Shape?): FloatArray {
         val size = (y1 - y0) / ROWS
-        val x0 = middle - columns * size / 2
+        val view = if (only == null) all else alone?.takeIf { it.of === only } ?: viewOf(only).also { alone = it }
+        val across = Shares(middle - columns * size / 2, size, columns)
+        val down = Shares(y0, size, ROWS)
         val sum = FloatArray(columns * ROWS)
         for (row in 0 until ROWS) for (column in 0 until columns) {
             var total = 0f
             var weight = 0f
-            val fromX = x0 + column * size
-            val fromY = y0 + row * size
-            for (y in fromY.toInt()..(fromY + size).toInt()) for (x in fromX.toInt()..(fromX + size).toInt()) {
-                val share = (minOf(x + 1f, fromX + size) - maxOf(x.toFloat(), fromX)) * (minOf(y + 1f, fromY + size) - maxOf(y.toFloat(), fromY))
-                if (share <= 0f) continue
-                weight += share
-                if (x in 0 until w && y in 0 until h && (only == null || touches(x, y, only.id))) total += share * ink[y * w + x]
+            for (j in 0 until down.count(row)) {
+                val high = down.share(row, j)
+                val y = down.first[row] + j - view.y0
+                for (i in 0 until across.count(column)) {
+                    val share = across.share(column, i) * high
+                    if (share <= 0f) continue
+                    weight += share
+                    val x = across.first[column] + i - view.x0
+                    if (x >= 0 && y >= 0 && x < view.w && y < view.h) total += share * view.ink[y * view.w + x]
+                }
             }
             sum[row * columns + column] = if (weight > 0f) total / weight else 0f
         }
         return normalized(sum)
+    }
+
+    /** What is written in a part of the image, or only the shape it is [of]. */
+    private class View(val of: Shape?, val x0: Int, val y0: Int, val w: Int, val h: Int, val ink: FloatArray)
+
+    private val all = View(null, 0, 0, w, h, ink)
+    /** The last one. */
+    private var alone: View? = null
+
+    /** A shape with the pixels that touch it. */
+    private fun viewOf(s: Shape): View {
+        val x0 = maxOf(0, s.x0 - 1)
+        val y0 = maxOf(0, s.y0 - 1)
+        val x1 = minOf(w, s.x1 + 1)
+        val y1 = minOf(h, s.y1 + 1)
+        val own = FloatArray((x1 - x0) * (y1 - y0))
+        for (y in s.y0 until s.y1) for (x in s.x0 until s.x1) {
+            if (shape[y * w + x] != s.id) continue
+            for (ny in maxOf(y0, y - 1)..minOf(y1 - 1, y + 1)) for (nx in maxOf(x0, x - 1)..minOf(x1 - 1, x + 1)) {
+                own[(ny - y0) * (x1 - x0) + nx - x0] = ink[ny * w + nx]
+            }
+        }
+        return View(s, x0, y0, x1 - x0, y1 - y0, own)
+    }
+
+    /** Which pixels each of [n] parts in a row covers, and how much of them. */
+    private class Shares(start: Float, size: Float, n: Int) {
+        private val room = size.toInt() + 3
+        val first = IntArray(n)
+        private val counts = IntArray(n)
+        private val shares = FloatArray(n * room)
+
+        init {
+            for (k in 0 until n) {
+                val from = start + k * size
+                first[k] = from.toInt()
+                counts[k] = (from + size).toInt() - first[k] + 1
+                for (i in 0 until counts[k]) {
+                    val at = first[k] + i
+                    shares[k * room + i] = minOf(at + 1f, from + size) - maxOf(at.toFloat(), from)
+                }
+            }
+        }
+
+        fun count(k: Int) = counts[k]
+        fun share(k: Int, i: Int) = shares[k * room + i]
     }
 
     /** Whether it is a thin line that leans to the right. */
@@ -104,13 +155,6 @@ internal class Ink(val w: Int, val h: Int, private val ink: FloatArray) {
         }
         val rows = (1..5).map { middle(s.y0 + s.height * it / 6) ?: return false }
         return rows.zipWithNext().all { (a, b) -> a - b > 0.02f * s.height } && rows.first() - rows.last() > 0.18f * s.height
-    }
-
-    private fun touches(x: Int, y: Int, id: Int): Boolean {
-        for (dy in -1..1) for (dx in -1..1) {
-            if (x + dx in 0 until w && y + dy in 0 until h && shape[(y + dy) * w + x + dx] == id) return true
-        }
-        return false
     }
 
     companion object {

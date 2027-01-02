@@ -4,6 +4,7 @@ import android.graphics.RectF
 import com.watamote.plato.core.Area
 import com.watamote.plato.core.Budget
 import com.watamote.plato.core.Frame
+import com.watamote.plato.core.Memo
 import com.watamote.plato.core.Ocho
 import com.watamote.plato.core.OchoAction
 import com.watamote.plato.core.OchoChoice
@@ -23,6 +24,9 @@ class OchoGame(host: Host) : Game(host) {
     override val kind = GameKind.OCHO
 
     private val tracker = OchoTracker(host.options.ochoRules)
+
+    private val places = Memo<OchoTable?>()
+    private val sights = Memo<OchoSight?>()
 
     /** Where the pile is in the frame. */
     private var table: OchoTable? = null
@@ -63,7 +67,7 @@ class OchoGame(host: Host) : Game(host) {
         if (table == null && !asked && sight.time - searchedAt < SEARCH_MS) return Look.ABSENT
         searchedAt = sight.time
         val frame = sight.frame ?: return leave()
-        val found = OchoDetector.find(frame) ?: return leave()
+        val found = find(frame) ?: return leave()
         table = found
         if (!found.isMyTurn) {
             seen = null
@@ -98,8 +102,10 @@ class OchoGame(host: Host) : Game(host) {
         return if (sight.time - seenSince >= wait) Look.READY else Look.MOVING
     }
 
+    private fun find(frame: Frame) = places.of(frame) { OchoDetector.find(frame) }
+
     private fun read(sight: Sight, frame: Frame, found: OchoTable) =
-        sight.sharp(Area(0, 0, frame.width, frame.height))?.let { OchoDetector.read(it, found.scaled(host.scale)) }
+        sight.sharp(Area(0, 0, frame.width, frame.height))?.let { sharp -> sights.of(sharp, found) { OchoDetector.read(sharp, found.scaled(host.scale)) } }
 
     private fun leave(): Look {
         table = null
@@ -201,7 +207,7 @@ class OchoGame(host: Host) : Game(host) {
     override fun follow(sight: Sight) {
         val frame = sight.frame ?: return
         val shown = seen ?: return done()
-        val found = if (sight.turn == null) OchoDetector.find(frame) else null
+        val found = if (sight.turn == null) find(frame) else null
         if (found == null || !found.isMyTurn) {
             if (++misses >= 2) done()
             return
@@ -223,14 +229,13 @@ class OchoGame(host: Host) : Game(host) {
 
     private companion object {
         val COLORS = listOf("rouge", "jaune", "vert", "bleu")
-        val THREADS = (Runtime.getRuntime().availableProcessors() - 2).coerceIn(1, 4)
-        const val SEARCH_MS = 400L
-        const val WATCH_MS = 250L
-        const val STILL_MS = 120L
-        const val DARK_MS = 500L
+        const val SEARCH_MS = 150L
+        const val WATCH_MS = 150L
+        const val STILL_MS = 70L
+        const val DARK_MS = 400L
         const val LATE_MS = 2000L
         const val TROUBLE_MS = 4000L
-        const val CHECK_MS = 250L
-        const val BUDGET_MS = 600L
+        const val CHECK_MS = 200L
+        const val BUDGET_MS = 300L
     }
 }

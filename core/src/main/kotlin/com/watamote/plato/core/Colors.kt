@@ -35,6 +35,33 @@ internal fun hue(c: Int): Float {
     return if (h < 0f) h + 360f else h
 }
 
+/** Answers about colors, which are most often the same ones again and again. */
+internal class ColorMemo(private val answer: Answer) {
+    fun interface Answer {
+        fun of(color: Int): Int
+    }
+
+    /** No pixel is transparent: 0 is none. */
+    private val colors = IntArray(SIZE)
+    private val answers = IntArray(SIZE)
+
+    operator fun get(color: Int): Int {
+        val at = color * SPREAD ushr SHIFT
+        if (colors[at] != color) {
+            answers[at] = answer.of(color)
+            colors[at] = color
+        }
+        return answers[at]
+    }
+
+    private companion object {
+        const val SHIFT = 21
+        const val SIZE = 1 shl 32 - SHIFT
+        /** Sends colors that are close far from each other. */
+        const val SPREAD = -0x61c88647
+    }
+}
+
 /** Colors measured on real Plato mini golf screenshots (winter map pack). */
 internal object Palette {
     /** Brick walls, identical on every map seen so far. */

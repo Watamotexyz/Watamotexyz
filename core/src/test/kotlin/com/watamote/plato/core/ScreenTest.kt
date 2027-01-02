@@ -1,0 +1,99 @@
+package com.watamote.plato.core
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Test
+import java.nio.IntBuffer
+import java.util.Random
+
+class ScreenTest {
+    private val random = Random(5)
+
+    private fun noise(size: Int) = IntArray(size) { random.nextInt() or (0xff shl 24) }
+
+    /** Red and blue the other way round, with a few more pixels at the end of each row. */
+    private fun android(pixels: IntArray, width: Int, more: Int) = IntArray(pixels.size / width * (width + more)).also { out ->
+        for (i in pixels.indices) out[i / width * (width + more) + i % width] = argb(pixels[i].blue, pixels[i].green, pixels[i].red)
+    }
+
+    /** What [Reduction] has to do, written in the simplest way. */
+    private fun reduced(pixels: IntArray, width: Int, height: Int, x: Int, y: Int): Int {
+        val scale = width / 360f
+        val sum = IntArray(4)
+        for (sy in (y * scale).toInt() until ((y + 1) * scale).toInt().coerceAtMost(height)) for (sx in (x * scale).toInt() until ((x + 1) * scale).toInt().coerceAtMost(width)) {
+            val c = pixels[sy * width + sx]
+            sum[0] += c.red
+            sum[1] += c.green
+            sum[2] += c.blue
+            sum[3]++
+        }
+        return argb(sum[0] / sum[3], sum[1] / sum[3], sum[2] / sum[3])
+    }
+
+    @Test
+    fun readsAllSizesOfScreens() {
+        for ((width, height) in listOf(720 to 1640, 1080 to 2400, 1440 to 3200, 810 to 1801)) {
+            val pixels = noise(width * height)
+            val screen = Screen(width, height)
+            screen.show(IntBuffer.wrap(android(pixels, width, 16)), width + 16)
+            val r = screen.reduction
+            for (area in listOf(Area(0, 0, r.width, r.height), Area(31, 57, 124, 200))) {
+                val expected = IntArray(area.width * area.height) { reduced(pixels, width, height, area.left + it % area.width, area.top + it / area.width) }
+                assertArrayEquals(expected, screen.grab(area)!!.pixels)
+                val place = r.onScreen(area)
+                val sharp = screen.grabSharp(area)!!
+                assertEquals(place.width, sharp.width)
+                assertArrayEquals(IntArray(place.width * place.height) { pixels[(place.top + it / place.width) * width + place.left + it % place.width] }, sharp.pixels)
+            }
+            assertArrayEquals(screen.grab(Area(0, 0, r.width, r.height))!!.pixels, Frame.downscale(pixels, width, height).pixels)
+        }
+    }
+
+    @Test
+    fun givesTheSameFrameUntilSomethingChangesThere() {
+        val pixels = noise(720 * 1640)
+        val screen = Screen(720, 1640)
+        fun show() = screen.show(IntBuffer.wrap(android(pixels, 720, 0)), 720)
+        val here = Area(10, 10, 60, 60)
+        assertNull(screen.grab(here))
+        show()
+        val small = screen.grab(here)
+        val sharp = screen.grabSharp(here)
+        assertSame(small, screen.grab(here))
+        // Something else moves.
+        pixels[1000 * 720 + 300] = 0
+        show()
+        assertSame(small, screen.grab(here))
+        assertSame(sharp, screen.grabSharp(Area(10, 10, 60, 60)))
+        val before = small!!.pixels.copyOf()
+        pixels[40 * 720 + 40] = pixels[40 * 720 + 40].inv() or (0xff shl 24)
+        show()
+        assertNotSame(small, screen.grab(here))
+        assertNotSame(sharp, screen.grabSharp(here))
+        // Whoever kept the earlier one still has what it showed.
+        assertArrayEquals(before, small.pixels)
+        // Many others in between.
+        for (i in 0 until 20) screen.grab(Area(i, 0, i + 5, 5))
+        assertEquals(50, screen.grab(here)!!.width)
+    }
+
+    @Test
+    fun remembersTheLastAnswer() {
+        val memo = Memo<String?>()
+        var works = 0
+        fun ask(f: Frame, n: Int) = memo.of(f, n) { works++; if (n == 0) null else "$n" }
+        val a = Frame(1, 1, IntArray(1))
+        val b = Frame(1, 1, IntArray(1))
+        assertEquals("3", ask(a, 3))
+        assertEquals("3", ask(a, 3))
+        assertEquals(1, works)
+        assertNull(ask(a, 0))
+        assertNull(ask(a, 0))
+        assertEquals(2, works)
+        ask(b, 0)
+        assertEquals(3, works)
+    }
+}

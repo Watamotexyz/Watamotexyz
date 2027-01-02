@@ -68,9 +68,10 @@ object Grid {
     private fun pack(mask: BooleanArray, w: Int, h: Int): LongArray {
         val stride = stride(w)
         val words = LongArray(stride * h)
+        var i = 0
         for (y in 0 until h) for (k in 0 until stride) {
             var word = 0L
-            for (x in minOf(w, k * 64 + 64) - 1 downTo k * 64) word = (word shl 1) or (if (mask[y * w + x]) 1L else 0L)
+            for (bit in 0 until minOf(64, w - k * 64)) if (mask[i++]) word = word or (1L shl bit)
             words[y * stride + k] = word
         }
         return words
@@ -123,48 +124,85 @@ object Grid {
         word or (word shl 1) or (word ushr 1) or before or after
     }
 
-    fun blobs(mask: BooleanArray, w: Int, h: Int, minArea: Int = 1): List<Blob> {
-        val seen = BooleanArray(w * h)
-        val queue = IntArray(w * h)
+    fun blobs(mask: BooleanArray, w: Int, h: Int, minArea: Int = 1) = takeBlobs(pack(mask, w, h), w, h, minArea)
+
+    /** The ones of [close], without the mask. */
+    fun closedBlobs(mask: BooleanArray, w: Int, h: Int, radius: Int, minArea: Int) =
+        takeBlobs(shrink(grow(pack(mask, w, h), w, h, radius * 3), w, h, radius * 3), w, h, minArea)
+
+    /** The ones of [open], without the mask. */
+    fun openBlobs(mask: BooleanArray, w: Int, h: Int, radius: Int, minArea: Int) =
+        takeBlobs(grow(shrink(pack(mask, w, h), w, h, radius * 3), w, h, radius * 3), w, h, minArea)
+
+    /** @param left loses each cell that is seen */
+    private fun takeBlobs(left: LongArray, w: Int, h: Int, minArea: Int): List<Blob> {
+        val stride = stride(w)
+        // Rows and columns of the cells, 16 bits each.
+        val queue = Buffer.ints(w * h)
         val out = ArrayList<Blob>()
-        for (start in 0 until w * h) {
-            if (!mask[start] || seen[start]) continue
+        for (start in left.indices) while (left[start] != 0L) {
+            val bit = java.lang.Long.numberOfTrailingZeros(left[start])
+            left[start] = left[start] and (1L shl bit).inv()
+            queue[0] = (start / stride shl 16) or (start % stride * 64 + bit)
             var head = 0
-            var tail = 0
-            queue[tail++] = start
-            seen[start] = true
+            var tail = 1
             var minX = w
             var minY = h
             var maxX = 0
             var maxY = 0
             var sumX = 0L
             var sumY = 0L
-            fun visit(j: Int) {
-                if (mask[j] && !seen[j]) {
-                    seen[j] = true
-                    queue[tail++] = j
-                }
-            }
             while (head < tail) {
-                val i = queue[head++]
-                val x = i % w
-                val y = i / w
+                val cell = queue[head++]
+                val x = cell and 0xffff
+                val y = cell ushr 16
                 if (x < minX) minX = x
                 if (x > maxX) maxX = x
                 if (y < minY) minY = y
                 if (y > maxY) maxY = y
                 sumX += x
                 sumY += y
-                if (x > 0) visit(i - 1)
-                if (x < w - 1) visit(i + 1)
-                if (y > 0) visit(i - w)
-                if (y < h - 1) visit(i + w)
+                val row = y * stride
+                val at = row + (x shr 6)
+                val own = 1L shl x
+                if (x > 0) {
+                    val k = row + (x - 1 shr 6)
+                    val side = 1L shl x - 1
+                    if (left[k] and side != 0L) {
+                        left[k] = left[k] xor side
+                        queue[tail++] = cell - 1
+                    }
+                }
+                if (x < w - 1) {
+                    val k = row + (x + 1 shr 6)
+                    val side = 1L shl x + 1
+                    if (left[k] and side != 0L) {
+                        left[k] = left[k] xor side
+                        queue[tail++] = cell + 1
+                    }
+                }
+                if (y > 0 && left[at - stride] and own != 0L) {
+                    left[at - stride] = left[at - stride] xor own
+                    queue[tail++] = cell - (1 shl 16)
+                }
+                if (y < h - 1 && left[at + stride] and own != 0L) {
+                    left[at + stride] = left[at + stride] xor own
+                    queue[tail++] = cell + (1 shl 16)
+                }
             }
             if (tail >= minArea) {
                 val center = Pt(sumX.toFloat() / tail + 0.5f, sumY.toFloat() / tail + 0.5f)
-                out.add(Blob(queue.copyOf(tail), minX, minY, maxX, maxY, center))
+                out.add(Blob(IntArray(tail) { (queue[it] ushr 16) * w + (queue[it] and 0xffff) }, minX, minY, maxX, maxY, center))
             }
         }
         return out
     }
+}
+
+/** Room to work in, kept from one time to the next: it is large, and what was in it does not matter. */
+internal object Buffer {
+    private val own = ThreadLocal<IntArray>()
+
+    /** Until the same thread asks for it again. */
+    fun ints(size: Int): IntArray = own.get()?.takeIf { it.size >= size } ?: IntArray(size).also { own.set(it) }
 }
