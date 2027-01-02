@@ -38,6 +38,14 @@ android {
     buildFeatures {
         viewBinding = true
     }
+
+    // Stockfish is a program of its own: Android only lets us start it from a file, not from inside the APK.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += "**/libstockfish.so"
+        }
+    }
 }
 
 dependencies {

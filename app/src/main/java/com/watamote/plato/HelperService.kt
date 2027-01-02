@@ -38,6 +38,7 @@ class HelperService : Service() {
     private var projection: MediaProjection? = null
     private var capture: ScreenCapture? = null
     private var overlay: Overlay? = null
+    private var watcher: Watcher? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -85,6 +86,7 @@ class HelperService : Service() {
             onButtonMoved = { area -> worker.post { watcher.onButtonMoved(area) } }
         )
         watcher.start()
+        this.watcher = watcher
         isRunning = true
         return START_NOT_STICKY
     }
@@ -117,13 +119,16 @@ class HelperService : Service() {
         worker.removeCallbacksAndMessages(null)
         val closing = capture
         val stopping = projection
+        val watching = watcher
         worker.post {
             closing?.close()
             stopping?.stop()
+            watching?.close()
         }
         thread.quitSafely()
         capture = null
         projection = null
+        watcher = null
         main.removeCallbacksAndMessages(null)
         overlay?.remove()
         overlay = null

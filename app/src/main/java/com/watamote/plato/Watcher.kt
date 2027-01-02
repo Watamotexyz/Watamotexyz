@@ -32,8 +32,9 @@ class Watcher(
     override var timing = ""
         private set
 
-    private val games = listOf(FourGame(this), BoxGame(this), GolfGame(this), WordGame(this), BankrollGame(this))
-    /** The one on screen, or the last one that was: the others are looked for after it. */
+    /** Chess is always looked for first: its squares can be taken for those of dots and boxes, but not the other way round. */
+    private val games = listOf(ChessGame(this), FourGame(this), BoxGame(this), GolfGame(this), WordGame(this), BankrollGame(this))
+    /** The one on screen, or the last one that was: most others are looked for after it. */
     @Volatile private var game: Game = games[0]
     private var mode = Mode.WAITING
     /** The panel hides a part of the game: nothing is done until it is closed. */
@@ -94,6 +95,8 @@ class Watcher(
         worker.post(look)
         later { games.forEach { it.warmUp() } }
     }
+
+    fun close() = games.forEach { it.close() }
 
     private fun onImage(shownAt: Long) {
         if (isPaused) return
@@ -173,7 +176,7 @@ class Watcher(
             hasPeeked = false
         } else if (turnSince == 0L) turnSince = now
 
-        for (candidate in listOf(game) + (games - game)) {
+        for (candidate in listOf(games[0], game).distinct() + (games - game - games[0])) {
             if (!isOn(candidate)) continue
             when (candidate.look(sight, askedUntil != 0L)) {
                 Game.Look.ABSENT -> {
