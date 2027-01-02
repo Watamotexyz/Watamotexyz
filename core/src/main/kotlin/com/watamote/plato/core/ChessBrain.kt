@@ -1,12 +1,15 @@
 package com.watamote.plato.core
 
+import kotlin.math.abs
+
 /**
  * @param score for me, in hundredths of a pawn
  * @param mateIn my moves until checkmate, or a negative number when it is the other one who mates; 0 otherwise
  * @param gain what I win by it in the next moves, in pawns: see [Chess.WORTH]
+ * @param prize the best piece that I take in these moves, or 0
  * @param isStrong false when the real chess program does not work here
  */
-class ChessAdvice(val move: Int, val score: Int, val mateIn: Int, val gain: Int, val isStrong: Boolean, val depth: Int)
+class ChessAdvice(val move: Int, val score: Int, val mateIn: Int, val gain: Int, val prize: Int, val isStrong: Boolean, val depth: Int)
 
 /**
  * Chooses the moves. While the other one plays, it prepares the answers to the moves that they will most likely make.
@@ -52,8 +55,10 @@ class ChessBrain(private val engine: ChessEngine?, private val later: (() -> Uni
         return other?.takeIf { it.score > -WORTH_IT } ?: line
     }
 
-    private fun advice(board: ChessBoard, line: ChessLine, isStrong: Boolean) =
-        ChessAdvice(line.moves[0], line.score, line.mateIn, gain(board, line.moves), isStrong, line.depth).also { last = board.fen() to it }
+    private fun advice(board: ChessBoard, line: ChessLine, isStrong: Boolean): ChessAdvice {
+        val (gain, prize) = gain(board, line.moves)
+        return ChessAdvice(line.moves[0], line.score, line.mateIn, gain, prize, isStrong, line.depth).also { last = board.fen() to it }
+    }
 
     /**
      * Gets ready before the answer is asked for, to give it better and at once.
@@ -75,7 +80,7 @@ class ChessBrain(private val engine: ChessEngine?, private val later: (() -> Uni
                 val first = likely.filter { it in moves }.map(::after).filterNot(::isOver)
                 for (millis in PASSES) for (b in first) find(b, millis)
                 // Nobody knows what a weak player does.
-                for (move in moves.filter { it !in likely }.sortedByDescending { Chess.WORTH[kotlin.math.abs(start.taken(it))] }) {
+                for (move in moves.filter { it !in likely }.sortedByDescending { Chess.WORTH[abs(start.taken(it))] }) {
                     after(move).let { if (!isOver(it)) find(it, REST_MS) }
                 }
                 // What is found from here helps for all of them.
@@ -89,24 +94,27 @@ class ChessBrain(private val engine: ChessEngine?, private val later: (() -> Uni
         engine?.close()
     }
 
-    /** What the pieces taken in these moves are worth, once nothing is taken any more. */
-    private fun gain(board: ChessBoard, moves: List<Int>): Int {
+    /** What the pieces taken in these moves are worth, once nothing is taken any more, and the best one that I take. */
+    private fun gain(board: ChessBoard, moves: List<Int>): Pair<Int, Int> {
         val b = board.copy()
         val me = b.side
         var balance = 0
         var played = 0
+        var prize = 0
         for ((i, move) in moves.withIndex()) {
             if (!b.isLegal(move)) break
-            val worth = Chess.WORTH[b.taken(move).let { if (it < 0) -it else it }]
+            val taken = abs(b.taken(move))
+            val worth = Chess.WORTH[taken]
             // Quiet for both, and they had their answer.
-            if (i >= 2 && i % 2 == 0 && worth == 0 && Chess.promotion(move) == 0 && !b.isCheck) return balance
-            if (i >= FAR) return 0
+            if (i >= 2 && i % 2 == 0 && worth == 0 && Chess.promotion(move) == 0 && !b.isCheck) return balance to prize
+            if (i >= FAR) return 0 to 0
+            if (b.side == me && taken > prize) prize = taken
             val promoted = if (Chess.promotion(move) != 0) Chess.WORTH[Chess.promotion(move)] - Chess.WORTH[Chess.PAWN] else 0
             balance += (worth + promoted) * if (b.side == me) 1 else -1
             b.play(move)
             played++
         }
-        return if (played >= 2 && played % 2 == 0) balance else 0
+        return if (played >= 2 && played % 2 == 0) balance to prize else 0 to 0
     }
 
     companion object {

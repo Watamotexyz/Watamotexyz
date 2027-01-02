@@ -94,8 +94,8 @@ object PoolDetector {
      * @param before the balls seen a moment ago: it helps when something hides a part of them
      */
     fun read(image: Frame, rough: PoolPlace, before: PoolBalls? = null): PoolScene? {
-        val place = adjust(image, rough) ?: return null
-        val picture = Picture(image, place)
+        val (place, isBlurred) = adjust(image, rough) ?: return null
+        val picture = Picture(image, place, isBlurred)
         val seen = picture.findBalls(before)
         val balls = PoolNumbers(picture).name(seen, before)
         val aim = if (0 in balls) picture.aim(balls.x[0], balls.y[0]) else null
@@ -112,8 +112,9 @@ object PoolDetector {
         return INNER.count { (i, k) -> picture.color(x + i * PoolTable.RADIUS, y + k * PoolTable.RADIUS).let { saturation(it) < 0.25f && brightness(it) > 0.6f } } > INNER.size * 0.8f
     }
 
-    /** The same place, to a tenth of a pixel. */
-    private fun adjust(image: Frame, rough: PoolPlace): PoolPlace? {
+    /** The same place, to a tenth of a pixel, and whether the image is blurred: it is part of a video. */
+    private fun adjust(image: Frame, rough: PoolPlace): Pair<PoolPlace, Boolean>? {
+        var shares = 0f
         val found = holes.map { (x, y, size) ->
             val at = rough.toImage(x, y)
             val reach = 45 * rough.unit
@@ -127,19 +128,24 @@ object PoolDetector {
                         sumX += px
                         sumY += py
                     }
-            // Partly hidden, its middle tells nothing.
-            if (abs(count / (size * rough.unit * rough.unit) - 1) > 0.06f) null else Pt(sumX.toFloat() / count + 0.5f, sumY.toFloat() / count + 0.5f)
+            // Partly hidden, its middle tells nothing. Blurred, its edge is less black.
+            val share = count / (size * rough.unit * rough.unit)
+            if (share < 0.91f || share > 1.06f) null else {
+                shares += share
+                Pt(sumX.toFloat() / count + 0.5f, sumY.toFloat() / count + 0.5f)
+            }
         }
         val left = listOf(0, 2, 4).filter { found[it] != null }
         val right = listOf(1, 3, 5).filter { found[it] != null }
-        if (left.isEmpty() || right.isEmpty()) return if (isSharpEnough(rough)) rough else null
+        if (left.isEmpty() || right.isEmpty()) return if (isSharpEnough(rough)) rough to false else null
         fun mean(of: List<Int>, value: (Int) -> Float) = of.map(value).average().toFloat()
         val unit = (mean(right) { found[it]!!.x } - mean(left) { found[it]!!.x }) / (mean(right) { holes[it][0] } - mean(left) { holes[it][0] })
         val all = left + right
-        return PoolPlace(
+        val place = PoolPlace(
             (mean(left) { found[it]!!.x - unit * holes[it][0] } + mean(right) { found[it]!!.x - unit * holes[it][0] }) / 2,
             mean(all) { found[it]!!.y - unit * holes[it][1] }, unit
         )
+        return place to (shares / all.size < 0.985f)
     }
 
     private fun isSharpEnough(place: PoolPlace) = place.unit > 0.9f
@@ -148,7 +154,10 @@ object PoolDetector {
     internal class Spot(val x: Float, val y: Float, val score: Float)
 
     /** An image seen in units of the table. */
-    internal class Picture(val image: Frame, val place: PoolPlace) {
+    internal class Picture(val image: Frame, val place: PoolPlace, private val isBlurred: Boolean = false) {
+        /** The least that the [outline] of a ball can be. */
+        private val least = if (isBlurred) 0.28f else 0.42f
+        private var outside = if (isBlurred) FAR_OUT else OUT
         private val w = image.width
         private val lights by lazy(NONE) { FloatArray(image.pixels.size) { light(image.pixels[it]) } }
         private val felt by lazy(NONE) { feltColor() }
@@ -207,7 +216,7 @@ object PoolDetector {
             for (k in 0 until points) {
                 val c = COS[k * (TURN / points)]
                 val s = SIN[k * (TURN / points)]
-                sum += ((light(x + OUT * c, y + OUT * s) - light(x + IN * c, y + IN * s)) / feltLight).coerceIn(-0.2f, 0.5f)
+                sum += ((light(x + outside * c, y + outside * s) - light(x + IN * c, y + IN * s)) / feltLight).coerceIn(-0.2f, 0.5f)
             }
             return sum / points * 2
         }
@@ -243,17 +252,26 @@ object PoolDetector {
                     if (felt < 2) scores[r * columns + c] = outline(NEAREST + c * step, NEAREST + r * step, 16)
                 }
             }
-            val found = ArrayList<Spot>()
-            val order = scores.indices.filter { scores[it] > 0.25f }.sortedByDescending { scores[it] }
+            val order = scores.indices.filter { scores[it] > 0.6f * least }.sortedByDescending { scores[it] }
             val tried = ArrayList<Spot>()
+            val spots = ArrayList<Spot>()
             for (i in order) {
                 val x = NEAREST + i % columns * step
                 val y = NEAREST + i / columns * step
-                if (tried.any { hypot(it.x - x, it.y - y) < 2.5f } || found.any { hypot(it.x - x, it.y - y) < 1.5f * PoolTable.RADIUS }) continue
+                if (tried.any { hypot(it.x - x, it.y - y) < 2.5f } || spots.any { it.score > SURE && hypot(it.x - x, it.y - y) < 1.5f * PoolTable.RADIUS }) continue
                 val spot = refine(x, y)
                 tried.add(Spot(x, y, 0f))
-                if (spot.score < 0.42f || found.any { hypot(it.x - spot.x, it.y - spot.y) < 2 * PoolTable.RADIUS * 0.85f }) continue
-                if (feltShare(spot.x, spot.y) < 0.3f) found.add(spot)
+                if (spot.score >= least && feltShare(spot.x, spot.y) < 0.3f) spots.add(spot)
+            }
+            // Between balls that touch each other, something looks like one more.
+            val found = ArrayList<Spot>()
+            for (spot in spots.sortedByDescending { it.score }) {
+                if (found.none { hypot(it.x - spot.x, it.y - spot.y) < 2 * PoolTable.RADIUS * 0.85f }) found.add(spot)
+            }
+            if (isBlurred) {
+                // Closer to its edge, a ball is harder to see and easier to place.
+                outside = OUT
+                for (i in found.indices) refine(found[i].x, found[i].y).let { if (hypot(it.x - found[i].x, it.y - found[i].y) < 1.5f) found[i] = Spot(it.x, it.y, found[i].score) }
             }
             // The cue stick can hide most of a ball that was there.
             for (b in 1 until PoolTable.BALLS) {
@@ -443,6 +461,10 @@ object PoolDetector {
     /** Just outside a ball, and in the dark line around it. */
     private const val OUT = 14.8f
     private const val IN = 13.4f
+    /** The same when the dark line is blurred. */
+    private const val FAR_OUT = 16.4f
+    /** The [Picture.outline] that nothing else than a ball has. */
+    private const val SURE = 0.55f
     /** The middle of a ball cannot be closer to a cushion. */
     private const val NEAREST = 11.5f
     /** Radius of the white ring. */

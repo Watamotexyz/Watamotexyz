@@ -29,6 +29,8 @@ class OverlayContent(
     val textY: Float = 0f,
     /** Turns the title green. */
     val good: Boolean = false,
+    /** Chess pieces to show on both sides of the text, 0 for none: see [PieceIcon]. */
+    val pieces: Pair<Int, Int> = 0 to 0,
     /** Dims the screen while the user is asked to point at something. */
     val prompt: String? = null,
     val golf: GolfDrawing? = null,
@@ -215,6 +217,7 @@ class OverlayView(context: Context) : View(context) {
     private val subtitle = text(13f).apply { color = Color.rgb(225, 225, 225) }
     private val label = text(13f).apply { isFakeBoldText = true }
     private val cell = text(13f).apply { textAlign = Paint.Align.LEFT }
+    private val pieceIcon = PieceIcon()
 
     override fun onDraw(canvas: Canvas) {
         // The window may start below the status bar: everything is given in screen coordinates.
@@ -244,7 +247,7 @@ class OverlayView(context: Context) : View(context) {
         for ((i, note) in c.notes.asReversed().withIndex()) {
             drawNote(canvas, centerX, location[1] + height - sp(70f + 15f * i), note)
         }
-        c.title?.let { drawText(canvas, centerX, c.textY, it, c.subtitle, c.good) }
+        c.title?.let { drawText(canvas, centerX, c.textY, it, c.subtitle, c.good, c.pieces) }
     }
 
     private fun drawGolf(canvas: Canvas, g: GolfDrawing) {
@@ -631,10 +634,12 @@ class OverlayView(context: Context) : View(context) {
         canvas.restore()
     }
 
-    private fun drawText(canvas: Canvas, x: Float, y: Float, line: String, detail: String?, good: Boolean) {
+    private fun drawText(canvas: Canvas, x: Float, y: Float, line: String, detail: String?, good: Boolean, pieces: Pair<Int, Int> = 0 to 0) {
         title.color = if (good) Color.rgb(90, 255, 120) else Color.WHITE
         val details = detail.orEmpty().split('\n').filter { it.isNotEmpty() }
-        val half = maxOf(title.measureText(line), details.maxOfOrNull { subtitle.measureText(it) } ?: 0f) / 2 + sp(14f)
+        val icon = sp(34f)
+        val beside = if (pieces == 0 to 0) 0f else icon + sp(4f)
+        val half = maxOf(title.measureText(line), details.maxOfOrNull { subtitle.measureText(it) } ?: 0f) / 2 + sp(14f) + beside
         val height = sp(18f) + details.size * sp(9.5f)
         canvas.save()
         // Large letters chosen in the settings of the phone.
@@ -644,6 +649,8 @@ class OverlayView(context: Context) : View(context) {
         val top = y - details.size * sp(9.5f)
         canvas.drawText(line, x, top + sp(7f), title)
         for ((i, text) in details.withIndex()) canvas.drawText(text, x, top + sp(25.5f + 18f * i), subtitle)
+        if (pieces.first != 0) pieceIcon.draw(canvas, pieces.first, x - half + sp(8f) + icon / 2, y, icon)
+        if (pieces.second != 0) pieceIcon.draw(canvas, pieces.second, x + half - sp(8f) - icon / 2, y, icon)
         canvas.restore()
     }
 

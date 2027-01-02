@@ -1,5 +1,6 @@
 package com.watamote.plato.core
 
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -20,11 +21,15 @@ class WordGrid(val columns: Int, val left: Float, val top: Float, val pitch: Flo
 
 /** Reads the screen of Wordbox, "boîte à mots": round tiles in a square, joined by lines. */
 object WordDetector {
+    private const val DIGIT_WIDTH = 10
+    /** How much higher than its middle the face of a tile is: there is an edge below. */
+    private const val FACE = 0.055f
     /** Pitch of the tiles for a frame of [Frame.WORK_WIDTH], by number of columns. */
     private val PITCHES = mapOf(4 to 85.5f, 5 to 68.35f)
     private const val SHIFT = 60
     /** From the middle of the grid to that of the text that tells the shortest length. */
     private const val LABEL = 183.5f
+    private val SHIFTS = intArrayOf(0, -10, 10, -20, 20)
 
     /** Places above the letter, which nothing covers: they tell the color of the tile. */
     private val above = listOf(60, 75, 105, 120).map { Pt(0.84f * cos(Math.toRadians(it.toDouble())).toFloat(), -0.84f * sin(Math.toRadians(it.toDouble())).toFloat()) }
@@ -50,11 +55,46 @@ object WordDetector {
             for (i in 0..2 * SHIFT) {
                 val shift = if (i % 2 == 0) i / 2 else -(i + 1) / 2
                 val grid = WordGrid(columns, left, (f.height - (columns - 1) * size) / 2 + shift, size)
-                if (isGrid(f, grid)) return grid
+                if (isGrid(f, grid)) return centered(f, grid)
             }
         }
         return null
     }
+
+    /** The same grid where its tiles really are: the letters can be seen from a bit higher or lower too. */
+    private fun centered(f: Frame, grid: WordGrid): WordGrid {
+        fun at(shift: Int) = WordGrid(grid.columns, grid.left, grid.top + shift, grid.pitch)
+        val reach = (grid.pitch / 2).toInt()
+        var best = 0
+        // One line away, it is as good.
+        var most = fit(f, grid) + grid.size / 2
+        for (i in 2..2 * reach + 1) {
+            val shift = if (i % 2 == 0) i / 2 else -(i / 2)
+            val fit = fit(f, at(shift))
+            if (fit > most) {
+                most = fit
+                best = shift
+            }
+        }
+        return if (best != 0 && isGrid(f, at(best))) at(best) else grid
+    }
+
+    /** How many places around the tiles are what they must be: the tile inside its edge, and something else outside. */
+    private fun fit(f: Frame, grid: WordGrid): Int {
+        var good = 0
+        for (tile in 0 until grid.size) {
+            val c = grid.center(tile).let { Pt(it.x, it.y - FACE * grid.radius) }
+            val face = f.near(c.x + above[1].x * grid.radius, c.y + above[1].y * grid.radius)
+            for (at in aside) {
+                if (gap(f.near(c.x + 0.86f * at.x * grid.radius, c.y + 0.86f * at.y * grid.radius), face) < 24) good++
+                if (gap(f.near(c.x + 1.24f * at.x * grid.radius, c.y + 1.24f * at.y * grid.radius), face) > 40) good++
+            }
+        }
+        return good
+    }
+
+    /** Between the lines that go to the other tiles. */
+    private val aside = (0 until 8).map { (it + 0.5) * 2 * PI / 8 }.map { Pt(cos(it).toFloat(), sin(it).toFloat()) }
 
     private fun isGrid(f: Frame, grid: WordGrid): Boolean {
         val faces = ArrayList<Int>()
@@ -131,8 +171,7 @@ object WordDetector {
         // All of the face: "J" and "Q" go lower than the others.
         val half = (0.9f * grid.radius).toInt()
         val x0 = c.x.roundToInt() - half
-        // The face is a bit higher than the middle: there is an edge below.
-        val y0 = (c.y - 0.055f * grid.radius).roundToInt() - half
+        val y0 = (c.y - FACE * grid.radius).roundToInt() - half
         val size = 2 * half
         val round = half * half
         val gaps = IntArray(size * size) {
@@ -173,23 +212,45 @@ object WordDetector {
 
     /** "MINIMUM LETTERS: 3": the language of the game, and the shortest words that count. */
     private fun label(f: Frame, grid: WordGrid): Pair<WordLanguage?, Int?> {
+        // It can be a bit closer or further on another phone.
+        for (shift in SHIFTS) label(f, grid, shift).let { if (it.first != null) return it }
+        return null to null
+    }
+
+    private fun label(f: Frame, grid: WordGrid, shift: Int): Pair<WordLanguage?, Int?> {
         val unit = f.width / Frame.WORK_WIDTH.toFloat()
-        val middle = grid.top + (grid.columns - 1) * grid.pitch / 2 + LABEL * unit
+        val middle = grid.top + (grid.columns - 1) * grid.pitch / 2 + (LABEL + shift) * unit
         val area = Area((22 * unit).toInt(), (middle - 8 * unit).toInt(), (136 * unit).toInt(), minOf(f.height, (middle + 8 * unit).toInt()))
         if (area.height < 4) return null to null
-        val whites = FloatArray(area.width * area.height) {
-            val c = f.at(area.left + it % area.width, area.top + it / area.width)
-            minOf(c.red, c.green, c.blue).toFloat()
-        }
-        val ground = whites.sortedArray()[whites.size / 2]
+        // The darkest part of a color tells white letters from any other one. In a video, how light they are is less blurred.
+        val sharp = label(f, area, unit) { minOf(it.red, it.green, it.blue).toFloat() }
+        if (sharp.first != null && sharp.second != null) return sharp
+        val blurred = label(f, area, unit) { 0.3f * it.red + 0.59f * it.green + 0.11f * it.blue }
+        return (sharp.first ?: blurred.first) to (sharp.second ?: blurred.second)
+    }
+
+    private fun label(f: Frame, area: Area, unit: Float, light: (Int) -> Float): Pair<WordLanguage?, Int?> {
+        val whites = FloatArray(area.width * area.height) { light(f.at(area.left + it % area.width, area.top + it / area.width)) }
+        val sorted = whites.sortedArray()
+        val ground = sorted[whites.size / 2]
         if (ground > 215) return null to null
-        val ink = Ink(area.width, area.height, FloatArray(whites.size) { ((whites[it] - ground) / (255 - ground)).coerceIn(0f, 1f) })
+        // The middle of these thin letters is not really white once it is blurred.
+        val white = minOf(255f, sorted[whites.size * 98 / 100]).coerceAtLeast(ground + 30)
+        val ink = Ink(area.width, area.height, FloatArray(whites.size) { ((whites[it] - ground) / (white - ground)).coerceIn(0f, 1f) })
         val shapes = ink.shapes.filter { it.height in (4.5f * unit).toInt()..(8 * unit).toInt() }.sortedBy { it.x0 }
         if (shapes.size < 6) return null to null
         val text = shapes.dropLast(1).joinToString("") { (letter(ink, it, OpenSansLetters.CAPITALS, 0.6f) ?: '?').toString() }
-        val language = WordLanguage.entries.map { it to alike(text, it.label) }.maxByOrNull { it.second }!!.takeIf { it.second > 0.72f }?.first
-        val last = shapes.last().also { ink.recognize(it, OpenSans.BOLD.take(10)) }
-        return language to last.character.takeIf { it in 3..8 }
+        val alike = WordLanguage.entries.map { it to alike(text, it.label) }.sortedByDescending { it.second }
+        val language = alike[0].takeIf { it.second > 0.72f || it.second > 0.5f && it.second - alike[1].second > 0.15f }?.first
+        return language to least(ink, shapes.last())
+    }
+
+    /** The shortest length that counts. */
+    private fun least(ink: Ink, s: Ink.Shape): Int? {
+        val scores = (0..9).associateWith { digit ->
+            (-1..1).maxOf { Ink.likeness(ink.cells((s.x0 + s.x1 + it) / 2f, s.y0.toFloat(), s.y1.toFloat(), DIGIT_WIDTH, s), OpenSans.BOLD[digit]) }
+        }.entries.sortedByDescending { it.value }
+        return scores[0].takeIf { it.key in 3..8 && it.value > 0.65f && it.value - scores[1].value > 0.06f }?.key
     }
 
     /** 1 for the same text, 0 when nothing is common: letters in the same order. */

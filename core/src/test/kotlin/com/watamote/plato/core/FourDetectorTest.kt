@@ -39,7 +39,7 @@ class FourDetectorTest {
         return Frame(360, 780, pixels)
     }
 
-    private val turn = Turn(null, 223f, 90f)
+    private val turn = Turn(null, 223f, 92.5f)
 
     @Test
     fun readsThePiecesOfBothPlayers() {
@@ -50,6 +50,19 @@ class FourDetectorTest {
         assertEquals(grid.top, found.top, 2f)
         val board = FourDetector.read(frame, found, turn)
         assertEquals(FourBoard(FourSolver.bit(2, 0) or FourSolver.bit(3, 0), FourSolver.bit(4, 0) or FourSolver.bit(3, 1)), board)
+    }
+
+    /** See [SharedScreen]. */
+    @Test
+    fun readsASharedScreen() {
+        for (down in listOf(0, 26, 60)) {
+            val frame = SharedScreen.ofFrame(screen(".......", ".......", "...x...", "...o...", "..xxo..", ".ooxxo."), down)
+            val found = FourDetector.findGrid(frame)
+            assertNotNull("$down", found)
+            fun pieces(vararg at: Pair<Int, Int>) = at.fold(0L) { all, (c, r) -> all or FourSolver.bit(c, r) }
+            val board = FourDetector.read(frame, found!!, turn.copy(y = turn.y + down / 2f))
+            assertEquals("$down", FourBoard(pieces(3 to 3, 2 to 1, 3 to 1, 3 to 0, 4 to 0), pieces(3 to 2, 4 to 1, 1 to 0, 2 to 0, 5 to 0)), board)
+        }
     }
 
     @Test

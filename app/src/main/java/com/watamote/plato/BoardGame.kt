@@ -31,6 +31,9 @@ abstract class BoardGame(host: Host) : Game(host) {
     /** On which side of the header I am. */
     protected var isRight = true
         private set
+    /** How many lines the header is lower than usual. */
+    protected var lower = 0
+        private set
     private var isMyTurn = false
     private val places = Memo<ChessGrid?>()
     private val presence = Presence()
@@ -74,6 +77,9 @@ abstract class BoardGame(host: Host) : Game(host) {
 
     protected fun textY(g: ChessGrid) = g.bottom + 78f
 
+    /** Where the players and their clocks are. */
+    protected val header get() = Area(0, 0, Frame.WORK_WIDTH, (HEADER + lower).coerceAtLeast(1))
+
     /** Most of the time it is where it was: then a part of the screen is enough. */
     private fun locate(sight: Sight): ChessGrid? {
         grid?.let { if (isThere(sight, it)) return it }
@@ -114,7 +120,10 @@ abstract class BoardGame(host: Host) : Game(host) {
 
     /** Null while the user looks at the earlier moves. */
     private fun watch(sight: Sight, found: ChessGrid): State? {
-        sight.turn?.let { isRight = it.x > Frame.WORK_WIDTH / 2 }
+        sight.turn?.let {
+            isRight = it.x > Frame.WORK_WIDTH / 2
+            lower = ChessDetector.lowerHeader(it)
+        }
         isMyTurn = sight.turn != null
         val area = ChessDetector.under(found, sight.height)
         if (area.height > 2 * ChessDetector.BESIDE) {
@@ -201,6 +210,8 @@ abstract class BoardGame(host: Host) : Game(host) {
     }
 
     private companion object {
+        /** Lines of the frame that tell who plays and how much time is left. */
+        const val HEADER = 84
         const val SEARCH_MS = 200L
         const val THEIR_TURN_MS = 40L
         const val OVER_MS = 60L

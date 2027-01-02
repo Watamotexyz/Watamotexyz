@@ -1,6 +1,7 @@
 package com.watamote.plato.core
 
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Where a board is on screen: its squares, [size] in each row, without the frame around them. */
 class ChessGrid(val left: Float, val top: Float, val pitch: Float, val size: Int = 8) {
@@ -174,16 +175,21 @@ object ChessDetector {
 
     // --- What is around the board ---
 
+    /** How many lines the header is lower than on most phones: some have a higher bar at the top of the screen. */
+    fun lowerHeader(turn: Turn) = (turn.y - TURN_Y).roundToInt()
+
     /**
      * Each player has a small knight of their color next to their picture.
      * @param f every pixel of the screen, or its upper part
      * @param isRight whether I am on the right
+     * @param lower see [lowerHeader]
      * @return my color, or 0 when it is not clear
      */
-    fun mySide(f: Frame, screenWidth: Int, isRight: Boolean): Int {
+    fun mySide(f: Frame, screenWidth: Int, isRight: Boolean, lower: Int = 0): Int {
         val u = screenWidth / 720f
+        val top = 100 + 2 * lower
         fun white(x: Float) = (0 until 45 * 60).count { i ->
-            f.at(((x + i % 45) * u).toInt(), ((100 + i / 45) * u).toInt()).let { minOf(it.red, it.green, it.blue) } > 150
+            f.at(((x + i % 45) * u).toInt(), ((top + i / 45) * u).toInt()).let { minOf(it.red, it.green, it.blue) } > 150
         }
         val left = white(290f)
         val right = white(385f)
@@ -230,12 +236,14 @@ object ChessDetector {
     /**
      * The time that I have left, such as "4:56", in seconds; null when it cannot be read.
      * @param f every pixel of the screen, or its upper part
+     * @param lower see [lowerHeader]
      */
-    fun clock(f: Frame, screenWidth: Int, isRight: Boolean): Int? {
+    fun clock(f: Frame, screenWidth: Int, isRight: Boolean, lower: Int = 0): Int? {
         val u = screenWidth / 720f
-        val area = if (isRight) Area((524 * u).toInt(), (108 * u).toInt(), (652 * u).toInt(), (158 * u).toInt())
-        else Area((72 * u).toInt(), (108 * u).toInt(), (194 * u).toInt(), (158 * u).toInt())
-        if (area.bottom > f.height || area.right > f.width) return null
+        val top = ((108 + 2 * lower) * u).toInt()
+        val bottom = ((158 + 2 * lower) * u).toInt()
+        val area = if (isRight) Area((524 * u).toInt(), top, (652 * u).toInt(), bottom) else Area((72 * u).toInt(), top, (194 * u).toInt(), bottom)
+        if (area.top < 0 || area.bottom > f.height || area.right > f.width) return null
         val text = Ink(area.width, area.height, FloatArray(area.width * area.height) {
             val c = f.pixels[(area.top + it / area.width) * f.width + area.left + it % area.width]
             ((maxOf(c.red, c.green, c.blue) - 70) / 140f).coerceIn(0f, 1f)
@@ -317,7 +325,7 @@ object ChessDetector {
         val top = mix(cells.take(16).map { it.color })
         val bottom = mix(cells.takeLast(16).map { it.color })
         if (gap(top, bottom) < 60) return null
-        val side = if (mySide != 0) mySide else if (light(bottom) > light(top)) Chess.WHITE else Chess.BLACK
+        val side = if (mySide != 0) mySide else kingSide(cells) ?: if (light(bottom) > light(top)) Chess.WHITE else Chess.BLACK
         val outlines = (1..6).map { kind ->
             val some = (0 until 64).filter { i ->
                 cells[i].isTaken && kind == if (i / 8 == 1 || i / 8 == 6) Chess.PAWN else START[if (side > 0) i % 8 else 7 - i % 8]
@@ -332,6 +340,18 @@ object ChessDetector {
             if (Cell.distance(one, other, 0, 0) < 0.02f * CELLS * CELLS) return null
         }
         return ChessLooks(outlines, if (side > 0) bottom to top else top to bottom)
+    }
+
+    /**
+     * My color, by which one of the two pieces in the middle of the first rows looks more like a king, and
+     * which one like a queen; null when that is not clear.
+     */
+    private fun kingSide(cells: List<Cell>): Int? {
+        fun gap(i: Int, kind: Int) = ChessLooks.USUAL.outlines[kind - 1].minOf { cells[i].distance(it) }
+        // White sees the queen on the left.
+        val asWhite = listOf(0, 56).sumOf { (gap(it + 3, Chess.QUEEN) + gap(it + 4, Chess.KING)).toDouble() }
+        val asBlack = listOf(0, 56).sumOf { (gap(it + 3, Chess.KING) + gap(it + 4, Chess.QUEEN)).toDouble() }
+        return if (asWhite < 0.8 * asBlack) Chess.WHITE else if (asBlack < 0.8 * asWhite) Chess.BLACK else null
     }
 
     /** One square. */
@@ -640,6 +660,8 @@ object ChessDetector {
     private const val ENOUGH_AGAIN = 0.75f
     // Lines of the frame: between the board and the buttons under it, around those, and at the very end of the screen.
     private const val UNDER = 110
+    /** Where "À votre tour" is in the header. */
+    private const val TURN_Y = 103.5f
     const val BESIDE = 8
     private const val BOTTOM = 40
     private val START = intArrayOf(Chess.ROOK, Chess.KNIGHT, Chess.BISHOP, Chess.QUEEN, Chess.KING, Chess.BISHOP, Chess.KNIGHT, Chess.ROOK)

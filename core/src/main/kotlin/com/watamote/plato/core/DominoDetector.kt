@@ -152,13 +152,13 @@ class DominoSight(
         }
 
     /**
-     * With more than eight tiles, those of the other player may not all show: the same picture with
-     * as many as there must be, or null when that is not the problem.
+     * With more than eight tiles, those of the other player may not all show, and on another phone
+     * none at all: the same picture with as many as there must be, or null when that is not the problem.
      */
     fun withAllTiles(): DominoSight? {
         val seen = hand.size + line.tiles.size
         val all = (if (boneyard > 0 || seen >= 2 * Domino.HAND) Domino.TILES else 2 * Domino.HAND) - seen - boneyard
-        if (boneyard < 0 || all <= 8 || theirs in 0..8) return null
+        if (boneyard < 0 || theirs in 1..8 || all <= 8 && theirs > 0) return null
         return DominoSight(board, hand, bright, line, all, boneyard, scores).takeIf { it.isWhole }
     }
 
@@ -174,36 +174,40 @@ object DominoDetector {
         val x = (74 * unit).toInt()
         val from = (0.1f * f.height).toInt()
         val to = (0.8f * f.height).toInt()
-        var y = from
-        while (y < to) {
-            val c = f.at(x, y)
+        val longest = (2 * DominoBoard.BAR * unit).toInt()
+        for (y in from until to) {
+            val seen = f.at(x, y)
+            if (saturation(seen) < 0.4f || brightness(seen) < 0.55f) continue
+            var start = y
+            while (start > from && y - start < longest && f.at(x, start - 1).near(seen, BLUR)) start--
             var end = y + 1
-            while (end < to && f.at(x, end).near(c, 36)) end++
-            val height = (end - y) / unit
+            while (end < to && end - y < longest && f.at(x, end).near(seen, BLUR)) end++
             // The edges can be blurred by one pixel on each side.
-            if (saturation(c) > 0.4f && brightness(c) > 0.55f && height > DominoBoard.BAR - 5 && height < DominoBoard.BAR + 3) {
-                val middle = (y + end) / 2
-                if (isBar(f, middle, c, unit)) for (isMine in listOf(true, false)) {
-                    val top = if (isMine) middle + (DominoBoard.BAR / 2 - DominoBoard.SIZE) * unit else middle - DominoBoard.BAR / 2 * unit
-                    val other = if (isMine) top + DominoBoard.BAR / 2 * unit else top + (DominoBoard.SIZE - DominoBoard.BAR / 2) * unit
-                    if (isEmptyBar(f, other, unit, if (isMine) 1 else -1)) return DominoBoard(top, unit, isMine, c)
-                }
+            val height = (end - start) / unit
+            if (height <= DominoBoard.BAR - 5 || height >= DominoBoard.BAR + 3) continue
+            val middle = (start + end) / 2
+            val c = f.at(x, middle)
+            if (isBar(f, middle, c, unit)) for (isMine in listOf(true, false)) {
+                val top = if (isMine) middle + (DominoBoard.BAR / 2 - DominoBoard.SIZE) * unit else middle - DominoBoard.BAR / 2 * unit
+                val other = if (isMine) top + DominoBoard.BAR / 2 * unit else top + (DominoBoard.SIZE - DominoBoard.BAR / 2) * unit
+                if (isEmptyBar(f, other, unit, if (isMine) 1 else -1)) return DominoBoard(top, unit, isMine, c)
             }
-            y = end
         }
         return null
     }
 
     /** One color from the left edge of the board, until something darker where the time is gone. */
     private fun isBar(f: Frame, y: Int, c: Int, unit: Float): Boolean {
-        for (x in 62..82 step 4) if (!f.at((x * unit).toInt(), y).near(c, 45)) return false
+        for (x in 62..82 step 4) if (!f.at((x * unit).toInt(), y).near(c, BLUR)) return false
         // Nothing of it outside the board.
         if (f.at((40 * unit).toInt(), y).near(c, 90)) return false
         var x = (82 * unit).toInt()
-        while (x < 660 * unit && f.at(x, y).near(c, 45)) x++
-        val rest = f.at(x + (6 * unit).toInt() + 1, y)
-        if (x < 645 * unit && rest.near(c, 90)) return false
-        for (at in x + (6 * unit).toInt() + 1 until (655 * unit).toInt()) if (!f.at(at, y).near(rest, 45)) return false
+        while (x < 660 * unit && f.at(x, y).near(c, BLUR)) x++
+        val after = x + (10 * unit).toInt() + 1
+        if (after >= 655 * unit) return true
+        val rest = f.at(maxOf(after, (650 * unit).toInt()), y)
+        if (rest.near(c, 90)) return false
+        for (at in after until (655 * unit).toInt()) if (!f.at(at, y).near(rest, BLUR)) return false
         return true
     }
 
@@ -257,13 +261,14 @@ object DominoDetector {
         val line = connect(tiles) ?: return null
         val full = tiles.firstOrNull()?.color ?: color
         val bright = hand.filter { it.color.near(full, 90) }.fold(0) { m, t -> m or (1 shl t.number) }
-        return DominoSight(board, hand, bright, line, countTheirs(f, u), boneyard.value, scores.value)
+        return DominoSight(board, hand, bright, line, countTheirs(f, board), boneyard.value, scores.value)
     }
 
     /** The tiles in my hand, from left to right and row by row. */
     fun readHand(f: Frame, board: DominoBoard): List<DominoTile> {
         val u = board.unit
-        val area = Area(0, (board.bottom + 145 * u).toInt(), f.width, minOf((board.bottom + 405 * u).toInt(), f.height))
+        // They are further from the board on a longer screen.
+        val area = Area(0, (board.bottom + 20 * u).toInt(), f.width, minOf((board.bottom + 405 * u).toInt(), f.height))
         if (area.height < 40 * u) return emptyList()
         // The most common colors there: one of them is the background, the other ones those of the tiles.
         val counts = IntArray(4096)
@@ -277,9 +282,10 @@ object DominoDetector {
             sums[3 * bin + 2] += c.blue
         }
         val colors = ArrayList<Int>()
-        for (bin in counts.indices.sortedByDescending { counts[it] }.take(8)) {
+        // In a video each of them is spread over many shades.
+        for (bin in counts.indices.filter { counts[it] >= 300 * u * u }.sortedByDescending { counts[it] }) {
+            if (colors.size == MOST_COLORS) break
             val n = counts[bin]
-            if (n < 300 * u * u) break
             val c = argb(sums[3 * bin] / n, sums[3 * bin + 1] / n, sums[3 * bin + 2] / n)
             if (colors.none { it.near(c, 90) }) colors.add(c)
         }
@@ -458,10 +464,25 @@ object DominoDetector {
         return DominoLine(tiles, ends + listOf(null, null), doubles.singleOrNull()?.let { tiles[it].number }, false)
     }
 
-    /** The back of their tiles at the top of the screen, separated by dark lines. */
-    private fun countTheirs(f: Frame, u: Float): Int {
+    /** The back of their tiles at the top of the game, separated by dark lines; -1 when they are not clear. */
+    private fun countTheirs(f: Frame, board: DominoBoard): Int {
+        val u = board.unit
         val counts = listOf(16, 26, 34).map { y -> segments(f.width, u) { f.at(it, (y * u).toInt()) } }
-        return if (counts.distinct().size == 1) counts[0] else -1
+        if (counts.distinct().size == 1 && counts[0] > 0) return counts[0]
+        // Something else can be above the game, when this is the screen of another phone.
+        var count = 0
+        var rows = 0
+        for (y in 0 until (board.top - 140 * u).toInt() step maxOf(1, (4 * u).toInt())) {
+            val sizes = ArrayList<Int>()
+            segments(f.width, u, sizes) { f.at(it, y) }
+            val isRow = sizes.isNotEmpty() && sizes.all { it in (46 * u).toInt()..(76 * u).toInt() } && sizes.max() - sizes.min() <= 8 * u
+            if (isRow && sizes.size == count) rows++ else {
+                count = if (isRow) sizes.size else 0
+                rows = count.coerceAtMost(1)
+            }
+            if (rows >= 7) return count
+        }
+        return if (counts.distinct().size == 1) 0 else -1
     }
 
     /** What can be drawn: written under the board, and a column of tiles on its right. */
@@ -469,8 +490,12 @@ object DominoDetector {
         val u = board.unit
         val from = (board.top - 30 * u).toInt().coerceAtLeast(0)
         val seen = segments((board.bottom + 60 * u).toInt().coerceAtMost(f.height) - from, u) { f.at((708 * u).toInt(), from + it) }
-        val area = Area((300 * u).toInt(), (board.bottom + 104 * u).toInt(), (716 * u).toInt(), (board.bottom + 146 * u).toInt())
-        val written = NumberReader.read(f, area, 22 * u, OpenSans.BOLD, letters(f, area)).lastOrNull()?.value
+        fun number(top: Int): Int? {
+            val area = Area((300 * u).toInt(), (board.bottom + top * u).toInt(), (716 * u).toInt(), (board.bottom + 146 * u).toInt())
+            return NumberReader.read(f, area, 22 * u, OpenSans.BOLD, letters(f, area)).lastOrNull()?.value
+        }
+        // On a shorter screen it is closer to the board.
+        val written = number(104) ?: number(4)
         return when {
             // A tile may be on its way.
             written != null -> if (written == seen || seen == 0 || written > 14) written else -1
@@ -479,14 +504,17 @@ object DominoDetector {
     }
 
     /** How many tiles there are in a row, lighter than what is before the first one. */
-    private fun segments(length: Int, u: Float, color: (Int) -> Int): Int {
+    private fun segments(length: Int, u: Float, sizes: MutableList<Int>? = null, color: (Int) -> Int): Int {
         val least = light(color(0)) + 130
         var count = 0
         var size = 0
         for (i in 0..length) {
             if (i < length && light(color(i)) > least) size++
             else {
-                if (size > 12 * u) count++
+                if (size > 12 * u) {
+                    count++
+                    sizes?.add(size)
+                }
                 size = 0
             }
         }
@@ -506,8 +534,9 @@ object DominoDetector {
 
     private fun readScores(f: Frame, board: DominoBoard): List<Int>? {
         val u = board.unit
-        val mine = readScore(f, board.bottom + 466 * u, u) ?: return null
-        val theirs = readScore(f, board.top - 188 * u, u) ?: return null
+        // On a shorter screen both are closer to the board.
+        val mine = (466 downTo 326 step 20).firstNotNullOfOrNull { readScore(f, board.bottom + it * u, u) } ?: return null
+        val theirs = (188 downTo 88 step 20).firstNotNullOfOrNull { readScore(f, board.top - it * u, u) } ?: return null
         return if (mine.second == theirs.second) listOf(mine.first, theirs.first, mine.second) else null
     }
 
@@ -529,6 +558,9 @@ object DominoDetector {
         return (number(tall.take(slash)) ?: return null) to goal
     }
 
+    /** How different the same color can look from one pixel to the next in a video. */
+    private const val BLUR = 64
+    private const val MOST_COLORS = 6
     /** How much darker a tile is when it cannot be played. */
     private const val DIM = 0.627f
     /** Between two pips, compared with the thickness of a tile. */

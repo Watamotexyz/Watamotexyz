@@ -102,8 +102,8 @@ class ChessGame(host: Host) : BoardGame(host) {
     }
 
     private fun read(sight: Sight, g: ChessGrid, covers: List<BoardCover>): ChessSight? {
-        val header = sight.sharp(Area(0, 0, Frame.WORK_WIDTH, HEADER)) ?: return null
-        val side = sides.of(header, isRight) { ChessDetector.mySide(header, header.width, isRight) }
+        val above = sight.sharp(header) ?: return null
+        val side = sides.of(above, isRight, lower) { ChessDetector.mySide(above, above.width, isRight, lower) }
         val sharp = board(sight, g) ?: return null
         val place = place!!
 
@@ -132,7 +132,7 @@ class ChessGame(host: Host) : BoardGame(host) {
     override fun think(asked: Boolean) {
         val board = tracker.board ?: return host.rest()
         val version = version
-        val left = host.grabSharp(Area(0, 0, Frame.WORK_WIDTH, HEADER))?.let { ChessDetector.clock(it, it.width, isRight) }
+        val left = host.grabSharp(header)?.let { ChessDetector.clock(it, it.width, isRight, lower) }
         val best = brain.advise(board, ChessBrain.millis(left)) ?: return host.rest()
         Log.d(TAG, "chess: $board, clock $left, ${Chess.text(best.move)} ${best.score} at depth ${best.depth}${if (best.isStrong) "" else ", without Stockfish"}")
         host.present(this, needsTurn = false, isStill(version)) { show(board.replayed(), best, version) }
@@ -147,6 +147,7 @@ class ChessGame(host: Host) : BoardGame(host) {
             OverlayContent(
                 title = title, subtitle = detail, textY = textY(grid) * host.scale,
                 good = a.mateIn > 0 || a.gain > 0 || a.score >= WINNING,
+                pieces = pieces(board, a.move),
                 pick = PickDrawing(
                     from, to, grid.pitch * 0.12f * host.scale,
                     known = if (host.debug) (0 until 64).filter { board[it] != 0 }.map { PickDrawing.Known(place(grid, cell(it)), letter(board[it])) } else emptyList(),
@@ -164,17 +165,24 @@ class ChessGame(host: Host) : BoardGame(host) {
 
     private fun letter(piece: Int) = "PCFTDR"[abs(piece) - 1].toString().let { if (piece > 0) it else it.lowercase() }
 
+    /** The one to move, then the one to choose or to take. */
+    private fun pieces(board: ChessBoard, move: Int): Pair<Int, Int> {
+        val promotion = Chess.promotion(move) * if (board.side == Chess.WHITE) 1 else -1
+        return board[Chess.from(move)] to if (promotion != 0) promotion else board.taken(move)
+    }
+
     private fun describe(board: ChessBoard, a: ChessAdvice): Pair<String, String> {
         val from = Chess.from(a.move)
         val to = Chess.name(Chess.to(a.move))
         val piece = NAMES[abs(board[from])]
         val promotion = Chess.promotion(a.move)
+        val taken = abs(board.taken(a.move))
         val isCastling = board.isCastling(a.move)
         val isCheck = board.replayed().also { it.play(a.move) }.isCheck
         val title = when {
             isCastling -> if (Chess.to(a.move) > from) "Petit roque" else "Grand roque"
             promotion != 0 -> "Pion en $to"
-            board.taken(a.move) != 0 -> "$piece prend en $to"
+            taken != 0 -> "$piece prend ${CHOICES[taken]}"
             else -> "$piece en $to"
         } + if (a.mateIn == 1) " : échec et mat !" else ""
         val why = listOfNotNull(
@@ -187,7 +195,11 @@ class ChessGame(host: Host) : BoardGame(host) {
                 a.mateIn == 1 -> null
                 a.mateIn > 1 -> "Mat en ${a.mateIn}"
                 // At the beginning a pawn comes and goes: that is only worth telling when it is taken now, or when it counts.
-                a.gain > 0 && a.score > -EVEN && (a.gain > 1 || a.score >= 2 * EVEN || board.taken(a.move) != 0) -> "Tu gagnes ${worth(a.gain)}"
+                a.gain > 0 && a.score > -EVEN && (a.gain > 1 || a.score >= 2 * EVEN || taken != 0) -> when {
+                    taken != 0 && promotion == 0 -> if (a.gain >= Chess.WORTH[taken]) "Prise gratuite" else "Bon échange"
+                    a.prize != 0 -> "Pour prendre ${THEIRS[a.prize]}"
+                    else -> "Tu gagnes une dame"
+                }
                 isCheck -> "Échec"
                 a.score >= WINNING -> "Position gagnante"
                 a.score >= EVEN -> "Tu as l'avantage"
@@ -199,20 +211,10 @@ class ChessGame(host: Host) : BoardGame(host) {
         return title to (listOf("${Chess.name(from)} → $to") + why).joinToString(" · ")
     }
 
-    private fun worth(gain: Int) = when {
-        gain >= 9 -> "une dame"
-        gain >= 5 -> "une tour"
-        gain >= 3 -> "une pièce"
-        gain == 2 -> "deux pions"
-        else -> "un pion"
-    }
-
     override fun close() = brain.close()
 
     private companion object {
         const val TAG = "PlatoHelper"
-        /** Lines of the frame above the board that tell who plays and how much time is left. */
-        const val HEADER = 84
         /** More squares than what moves can cover. */
         const val ODD = 5
         const val ODD_MS = 200L
@@ -221,6 +223,7 @@ class ChessGame(host: Host) : BoardGame(host) {
         const val EVEN = 80
         const val WINNING = 400
         val NAMES = listOf("", "Pion", "Cavalier", "Fou", "Tour", "Dame", "Roi")
-        val CHOICES = listOf("", "", "le cavalier", "le fou", "la tour", "la dame")
+        val CHOICES = listOf("", "le pion", "le cavalier", "le fou", "la tour", "la dame")
+        val THEIRS = listOf("", "un pion", "son cavalier", "son fou", "sa tour", "sa dame")
     }
 }

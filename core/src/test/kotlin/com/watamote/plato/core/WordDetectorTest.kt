@@ -69,6 +69,19 @@ class WordDetectorTest {
         }
     }
 
+    /** See [SharedScreen]. */
+    @Test
+    fun readsASharedScreen() {
+        for ((i, board) in listOf(4 to "ABCDEFGHIJKLMNOP", 4 to "KLMNOPQRSTUVWXYZ", 5 to "ZYXWVUTSRQPONMLKJIHGFEDCB").withIndex()) {
+            val sharp = SharedScreen.of(board(board.first, board.second, 3), down = 20 * i)
+            val grid = WordDetector.find(small(sharp))
+            assertEquals(board.first, grid?.columns)
+            val read = WordDetector.read(sharp, grid!!.scaled(2f))
+            assertEquals(board.second, read?.tiles?.joinToString(""))
+            assertEquals(3, read?.bonus)
+        }
+    }
+
     @Test
     fun seesTheFinger() {
         val before = small(board(4, "HUNIGJTZSDPTCIHU", 0))

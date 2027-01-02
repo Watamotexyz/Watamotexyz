@@ -210,7 +210,8 @@ class PlannerTest {
     @Test
     fun turnPillGivesBadgeColor() {
         val course = Course().apply {
-            rect(225, 84, 290, 104, argb(16, 128, 232))
+            rect(235, 84, 280, 105, argb(16, 128, 232))
+            for (x in listOf(235, 280)) disk(x, 94, 10, argb(16, 128, 232))
             disk(277, 67, 10, purple)
         }
         val turn = SceneDetector.detectTurn(course.frame)

@@ -52,7 +52,8 @@ object BoxDetector {
      */
     fun findGrid(f: Frame, known: BoxGrid? = null): BoxGrid? {
         if (known != null && areDots(f, known)) return known
-        return biggest(f, ::roundDots) ?: biggest(f, ::alikeDots)
+        // Pieces on a chessboard are alike too.
+        return (biggest(f, ::roundDots) ?: biggest(f, ::alikeDots))?.takeIf { ChessDetector.find(f) == null }
     }
 
     /** @param find gives the height of rows of dots, the number of dots in a row being known */
@@ -231,7 +232,7 @@ object BoxDetector {
     fun scores(f: Frame, turn: Turn, scale: Float): BoxScores? {
         fun read(x: Float): Int? {
             val cx = x * scale
-            val cy = (turn.y - 31) * scale
+            val cy = (turn.y - 33.5f) * scale
             // The color of the disk, above the number.
             val disk = f.at(cx.toInt(), (cy - 7.5f * scale).toInt())
             val area = Area((cx - 11 * scale).toInt(), (cy - 7 * scale).toInt(), (cx + 11 * scale).toInt(), (cy + 7 * scale).toInt())
@@ -487,7 +488,7 @@ object BoxDetector {
 
     /** The disk with the score, next to the avatar. */
     private fun playerColor(f: Frame, x: Float, turnY: Float) =
-        SceneDetector.medianColor(f, x.toInt(), (turnY - 32.5f).toInt(), 11, minPixels = 60) { saturation(it) > 0.3f }
+        SceneDetector.medianColor(f, x.toInt(), (turnY - 35f).toInt(), 11, minPixels = 60) { saturation(it) > 0.3f }
 
     private fun hueGap(a: Int, b: Int) = abs(hue(a) - hue(b)).let { minOf(it, 360f - it) }
 

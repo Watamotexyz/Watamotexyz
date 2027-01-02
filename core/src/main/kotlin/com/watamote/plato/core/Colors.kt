@@ -100,6 +100,8 @@ internal object Palette {
     fun isArrowGround(c: Int): Boolean = c.near(107, 146, 17, 30)
     fun isArrowGlyph(c: Int): Boolean = c.near(186, 202, 140, 45)
     fun isTurnPill(c: Int): Boolean = c.near(16, 128, 232, 50)
+    /** White on that blue, or the edge of it. */
+    fun isPillText(c: Int): Boolean = c.blue > 190 && c.green > 120 && abs(c.green - 120 - c.red * 0.53f) < 40
     fun isHole(c: Int): Boolean =
         maxOf(c.red, c.green, c.blue) < 90 &&
             maxOf(c.red, c.green, c.blue) - minOf(c.red, c.green, c.blue) < 30

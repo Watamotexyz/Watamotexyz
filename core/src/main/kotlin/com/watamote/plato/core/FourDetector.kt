@@ -119,7 +119,7 @@ object FourDetector {
      */
     fun read(f: Frame, g: FourGrid, turn: Turn): FourBoard? {
         val side = if (turn.x > f.width / 2f) 1 else -1
-        val y = turn.y - 24.3f
+        val y = turn.y - 26.8f
         val myPiece = shownPiece(f, turn.x + side * 40.5f, y)
         val theirPiece = shownPiece(f, f.width - turn.x - side * 40.5f, y)
         if (theirPiece.minOf { it.differenceWith(myPiece[myPiece.size / 2]) } < SAME_PIECE) return null

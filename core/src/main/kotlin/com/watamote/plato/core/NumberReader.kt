@@ -41,7 +41,7 @@ internal object NumberReader {
             while (true) {
                 val last = run.last()
                 val (next, comma) = tall.firstNotNullOfOrNull { s -> follows(last, s, digit, small)?.let { s to it } } ?: break
-                if (next.character == OpenSans.DOLLAR) break
+                if (next.character == OpenSans.DOLLAR || isParenthesis(next, last)) break
                 run.add(next)
                 used.add(next)
                 if (comma) groups.add(1) else groups[groups.lastIndex]++
@@ -58,13 +58,16 @@ internal object NumberReader {
     private fun follows(a: Ink.Shape, b: Ink.Shape, digit: Float, small: List<Ink.Shape>): Boolean? {
         val gap = b.x0 - a.x1
         if (b.x0 <= a.x0 || gap < -1.5f || gap > 0.95f * digit) return null
-        // "$" is a bit higher and lower than digits.
-        if (abs(a.y1 - b.y1) > 0.2f * digit || abs(a.y0 - b.y0) > 0.2f * digit) return null
+        // "$" is a bit higher and lower than digits, ")" goes much lower.
+        if (abs(a.y1 - b.y1) > 0.15f * digit || abs(a.y0 - b.y0) > 0.2f * digit) return null
         val comma = small.any { it.x0 >= a.x1 - 2 && it.x1 <= b.x0 + 2 && it.y0 > a.y1 - 0.4f * digit && it.width < 0.4f * digit }
         // All digits take the same room, and 1 fills only the half of it.
         val room = if (a.character == 1 || b.character == 1) 0.6f else 0.4f
         return if (comma) true else if (gap < room * digit) false else null
     }
+
+    /** In a blurred image it does not always go clearly lower than the digits. */
+    private fun isParenthesis(s: Ink.Shape, digit: Ink.Shape) = s.character < 0 && s.width < 0.4f * s.height && s.height > 1.08f * digit.height
 
     private fun number(run: List<Ink.Shape>, groups: List<Int>): Pair<Int, Boolean>? {
         val isMoney = run[0].character == OpenSans.DOLLAR

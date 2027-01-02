@@ -260,7 +260,14 @@ object BankrollDetector {
     /** On the dark ground of the game. */
     private fun whiteInk(c: Int, light: Float) = ((minOf(c.red, c.green, c.blue) - 80 * light) / (175 * light)).coerceIn(0f, 1f)
 
-    private fun greenInk(c: Int, light: Float) = if (c.green <= c.red) 0f else ((c.green - c.red) / (80 * light)).coerceIn(0f, 1f) * if (c.blue < 110 * light + 0.5f * (c.green - c.red)) 1 else 0
+    /** How light it is tells more than the color: that is a bit spread in a video. */
+    private fun greenInk(c: Int, light: Float): Float {
+        val green = c.green - c.red
+        if (green < 14 * light || c.blue > 110 * light + 0.5f * green) return 0f
+        return ((lightness(c) - 82 * light) / (76 * light)).coerceIn(0f, 1f)
+    }
+
+    private fun lightness(c: Int) = 0.3f * c.red + 0.59f * c.green + 0.11f * c.blue
 
     /** Circles of one color inside a white one. */
     private fun findTokens(f: Frame, g: BankrollGrid, zone: Area): List<Token> {
@@ -304,9 +311,21 @@ object BankrollDetector {
         val disk = if (hasTick) DISK_EDGE else DISK_RINGS
         var colored = 0
         for (k in 0 until RING) for (r in disk) {
-            if (f.at((x + r * u * COS[k]).toInt(), (y + r * u * SIN[k]).toInt()).near(color, 60)) colored++
+            if (isPaint(f.at((x + r * u * COS[k]).toInt(), (y + r * u * SIN[k]).toInt()), color)) colored++
         }
         return colored >= (if (hasTick) 0.55f else 0.8f) * RING * disk.size
+    }
+
+    /** Whether it is this color, or a mix of it and of some white or black next to it: a video blurs them. */
+    private fun isPaint(c: Int, color: Int): Boolean {
+        if (c.near(color, 60)) return true
+        val whole = maxOf(color.red, color.green, color.blue) - minOf(color.red, color.green, color.blue)
+        val low = minOf(c.red, c.green, c.blue)
+        val share = (maxOf(c.red, c.green, c.blue) - low) / whole.toFloat()
+        if (share < 0.45f || share > 1.15f) return false
+        val ground = minOf(color.red, color.green, color.blue)
+        fun isLike(part: Int, of: Int) = abs(part - low - (of - ground) * share) < 0.15f * whole
+        return isLike(c.red, color.red) && isLike(c.green, color.green) && isLike(c.blue, color.blue)
     }
 
     private fun isWhite(c: Int, light: Float) = minOf(c.red, c.green, c.blue) > 222 * light
@@ -328,7 +347,7 @@ object BankrollDetector {
                 while (y < corner.y + 66 * g.unit) {
                     var x = corner.x + 10 * g.unit
                     while (x < corner.x + 78 * g.unit) {
-                        val isColored = f.at(x.toInt(), y.toInt() - edge).near(color, 60) || f.at(x.toInt(), y.toInt() + edge).near(color, 60)
+                        val isColored = isPaint(f.at(x.toInt(), y.toInt() - edge), color) || isPaint(f.at(x.toInt(), y.toInt() + edge), color)
                         if (isColored && isToken(f, g.light, x, y, u, color, true)) {
                             n++
                             sumX += x
@@ -376,10 +395,11 @@ object BankrollDetector {
     private fun distance(a: Int, b: Int) = abs(a.red - b.red) + abs(a.green - b.green) + abs(a.blue - b.blue)
 
     private fun readRent(f: Frame, g: BankrollGrid, square: Int, owner: Int): Int {
-        val ground = minOf(owner.red, owner.green, owner.blue).toFloat()
+        // In a video the white letters take a bit of the color around them, and are still as light.
+        val ground = lightness(owner)
         val box = g.part(square, 12f, 5f, 73f, 29f)
         return NumberReader.read(f, box, RENT_DIGIT * g.unit, OpenSans.BOLD) {
-            ((minOf(it.red, it.green, it.blue) - ground) / (255 * g.light - ground)).coerceIn(0f, 1f)
+            ((lightness(it) - ground) / (255 * g.light - ground)).coerceIn(0f, 1f)
         }.firstOrNull { it.isMoney }?.value ?: 0
     }
 
@@ -391,10 +411,16 @@ object BankrollDetector {
         // The number ends the line.
         val top = goal.area.bottom + (8 * u).toInt()
         val bottom = goal.area.bottom + (58 * u).toInt()
-        val end = (zone.right - 1 downTo 0).firstOrNull { x -> (top until bottom).any { whiteInk(f.at(x, it), g.light) > 0.6f } } ?: return goal.value to 0
-        val line = Area(end - (70 * u).toInt(), top, end + 4, bottom)
-        val turns = NumberReader.read(f, line, TURNS_DIGIT * u, OpenSans.REGULAR) { whiteInk(it, g.light) }.lastOrNull()
-        return goal.value to (turns?.value ?: 0)
+        // Its thin letters are not fully white in a video.
+        for (light in THIN_WHITES.map { it * g.light }) {
+            val end = (zone.right - 1 downTo 0).firstOrNull { x -> (top until bottom).any { whiteInk(f.at(x, it), light) > 0.6f } } ?: continue
+            val line = Area(end - (70 * u).toInt(), top, end + 4, bottom)
+            val turns = NumberReader.read(f, line, TURNS_DIGIT * u, OpenSans.REGULAR) { whiteInk(it, light) }.lastOrNull() ?: continue
+            // A digit before or after it that was not recognized would change it.
+            val before = turns.area.run { (top until bottom).any { y -> (2..(9 * u).toInt()).any { whiteInk(f.at(left - it, y), light) > 0.3f } } }
+            if (!before && turns.area.right > end - 4 * u) return goal.value to turns.value
+        }
+        return goal.value to 0
     }
 
     // --- The card of a city ---
@@ -440,6 +466,7 @@ object BankrollDetector {
 
     private const val CASH_DIGIT = 21f
     private const val TURNS_DIGIT = 21f
+    private val THIN_WHITES = floatArrayOf(1f, 0.88f, 0.76f)
     private const val RENT_DIGIT = 15f
     private const val VALUE_DIGIT = 25f
     private const val EXTRA_DIGIT = 18f

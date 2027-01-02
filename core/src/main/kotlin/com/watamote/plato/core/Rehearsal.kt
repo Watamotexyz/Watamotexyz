@@ -19,7 +19,7 @@ object Rehearsal {
     fun read(game: String, sharp: Frame): Boolean {
         val f = Frame.downscale(sharp.pixels, sharp.width, sharp.height)
         val scale = sharp.width / f.width.toFloat()
-        val turn = SceneDetector.detectTurn(f) ?: Turn(null, 223f, 90f)
+        val turn = SceneDetector.detectTurn(f) ?: Turn(null, 223f, 92.5f)
         return when (game) {
             "four" -> FourDetector.findGrid(f)?.let { FourDetector.read(f, it, turn) } != null
             "boxes" -> BoxDetector.findGrid(f)?.let { BoxDetector.read(f, it, turn) }?.isSure == true

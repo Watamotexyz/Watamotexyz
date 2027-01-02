@@ -70,8 +70,8 @@ object OchoDetector {
         for (shift in -near..near) {
             val left = middle - inner - 3 + shift
             val right = middle + inner + 3 + shift
-            var start = 0
-            for (y in f.height / 8 until f.height * 11 / 20) {
+            var start = f.height / 8
+            for (y in start until f.height * 11 / 20) {
                 val isBorder = isWhite(f.at(left, y)) && isWhite(f.at(right, y)) && isWhite(f.at(left - 1, y)) && isWhite(f.at(right + 1, y))
                 if (isBorder) continue
                 val height = (y - start) / unit
@@ -109,9 +109,12 @@ object OchoDetector {
         val isPill = BooleanArray(f.height)
         var rows = 0
         for (y in f.height - 1 downTo f.height * 3 / 4) {
-            val blue = (x0..x1).count { Palette.isTurnPill(f.at(it, y)) }
+            var blue = 0
+            var text = 0
+            for (x in x0..x1) f.at(x, y).let { if (Palette.isTurnPill(it)) blue++ else if (Palette.isPillText(it)) text++ }
             // A card that has this color is between white borders, and the letters leave less of it.
-            isPill[y] = blue > 0.3f * (x1 - x0) && f.at(x0 - (8 * unit).toInt(), y).let { !Palette.isTurnPill(it) && !isWhite(it) } &&
+            isPill[y] = (blue > 0.3f * (x1 - x0) || blue > 0.12f * (x1 - x0) && blue + text > 0.85f * (x1 - x0)) &&
+                f.at(x0 - (8 * unit).toInt(), y).let { !Palette.isTurnPill(it) && !isWhite(it) } &&
                 f.at(x1 + (8 * unit).toInt(), y).let { !Palette.isTurnPill(it) && !isWhite(it) }
             if (isPill[y]) rows++
             if (y + window < f.height && isPill[y + window]) rows--
@@ -153,11 +156,15 @@ object OchoDetector {
         val w = f.width
         val h = f.height
         val found = ArrayList<Corner>()
-        val border = (9 * unit).roundToInt()
+        // It is 13 wide, and less when it is blurred.
+        val border = (8 * unit).roundToInt()
         val side = (42 * unit).roundToInt()
-        // Rows in a row where a border ends at each column.
+        val round = (6 * unit).roundToInt()
+        // Rows in a row where a border ends at each column, and the column where that started.
         var before = IntArray(w)
         var now = IntArray(w)
+        var startBefore = IntArray(w)
+        var start = IntArray(w)
         for (y in 0 until h) {
             now.fill(0)
             var white = 0
@@ -168,7 +175,13 @@ object OchoDetector {
                     continue
                 }
                 if (white >= border && !isNeutral(f.pixels[y * w + x + 3])) {
-                    val rows = 1 + maxOf(before[x], if (x > 0) before[x - 1] else 0, before[x + 1])
+                    // The colors of a video are spread over two pixels. But the border is straight, below its round corner.
+                    var rows = 1
+                    start[x] = x
+                    for (i in maxOf(0, x - 2)..x + 2) if (before[i] >= rows && abs(startBefore[i] - x) <= 3) {
+                        rows = 1 + before[i]
+                        start[x] = if (rows <= round) x else startBefore[i]
+                    }
                     now[x] = rows
                     if (rows == side) corner(f, x, y - side + 1, unit)?.let { new ->
                         if (found.none { abs(it.x - new.x) < 20 * unit && abs(it.y - new.y) < 20 * unit }) found.add(new)
@@ -176,9 +189,8 @@ object OchoDetector {
                 }
                 white = 0
             }
-            val old = before
-            before = now
-            now = old
+            before = now.also { now = before }
+            startBefore = start.also { start = startBefore }
         }
         // Row by row.
         val rows = ArrayList<ArrayList<Corner>>()
@@ -221,7 +233,10 @@ object OchoDetector {
         val saturation = saturation(c)
         return when {
             hue in 245f..320f && saturation in 0.15f..0.5f && bright < 0.5f -> PURPLE
-            saturation < 0.5f || bright < 0.4f -> -1
+            // A video changes dark colors more than others.
+            hue in 235f..335f && saturation in 0.08f..0.5f && bright < 0.35f -> PURPLE
+            // Darker than that, it belongs to another card than the white next to it.
+            saturation < 0.5f || bright < 0.6f -> -1
             hue < 20f || hue > 345f -> 0
             hue in 32f..62f -> 1
             hue in 75f..140f -> 2
@@ -238,7 +253,7 @@ object OchoDetector {
             for ((dx, dy) in listOf(along to 2.5f * unit, 3f * unit to along)) votes[1 + colorOf(f.at((at.x + dx).roundToInt(), (at.y + dy).roundToInt()), at.white)]++
         }
         val color = votes.indices.maxByOrNull { votes[it] }!! - 1
-        if (color < 0 || votes[color + 1] < 60) return null
+        if (color < 0 || votes[color + 1] < 54) return null
         val kind = symbol(f, at, unit, color == PURPLE) ?: return null
         val card = if (kind < Ocho.KINDS) Ocho.card(Ocho.Color.entries[color], kind) else kind
         if (kind == EMPTY) return null
@@ -324,9 +339,10 @@ object OchoDetector {
 
     private fun paleYellow(c: Int): Float {
         // Most of the screen is not.
-        if (c.green <= 44 || c.red < c.green - 6 || c.red < c.blue) return 0f
+        if (c.green <= 44 || c.red < c.green - 24 || c.red < c.blue) return 0f
         val light = (c.green - 44) / (238f - 44)
-        val isPale = c.red >= c.green - 6 && c.red - c.blue in (40 * light).toInt()..(90 * light + 14).toInt()
+        // The edges of thin letters have less color in a video.
+        val isPale = c.red >= c.green - 6 - 18 * light && c.red - c.blue in (22 * light).toInt()..(90 * light + 14).toInt()
         return if (isPale) light.coerceIn(0f, 1f) else 0f
     }
 

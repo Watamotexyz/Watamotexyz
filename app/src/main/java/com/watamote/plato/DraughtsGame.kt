@@ -67,7 +67,7 @@ class DraughtsGame(host: Host) : BoardGame(host) {
         val board = tracker.board ?: return host.rest()
         val version = version
         val done = tracker.done
-        val left = host.grabSharp(Area(0, 0, Frame.WORK_WIDTH, HEADER))?.let { ChessDetector.clock(it, it.width, isRight) }
+        val left = host.grabSharp(header)?.let { ChessDetector.clock(it, it.width, isRight, lower) }
         val best = brain.advise(board, tracker.past.toList(), tracker.going, DraughtsBrain.millis(left)) ?: return host.rest()
         Log.d(TAG, "draughts: clock $left, ${name(best.move.from)} ${best.move.path.map(::name)} ${best.score} at depth ${best.depth}\n$board")
         host.present(this, needsTurn = false, isStill(version)) { show(board, best, done, version) }
@@ -139,8 +139,6 @@ class DraughtsGame(host: Host) : BoardGame(host) {
 
     private companion object {
         const val TAG = "PlatoHelper"
-        /** Lines of the frame above the board that tell who plays and how much time is left. */
-        const val HEADER = 84
         const val UNREAD_MS = 400L
         /** In hundredths of a man. */
         const val EVEN = 50

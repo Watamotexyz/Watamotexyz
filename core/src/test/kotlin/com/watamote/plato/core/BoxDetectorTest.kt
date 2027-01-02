@@ -99,7 +99,7 @@ class BoxDetectorTest {
                 }
             }
             // The header: scores, and whose turn it is.
-            paint(210f, 116f, 293f, 146f) { _, _ -> argb(16, 128, 232) }
+            paint(210f, 116f, 293f, 146f) { x, y -> argb(16, 128, 232).takeIf { hypot(x + 0.5f - (x + 0.5f).coerceIn(225f, 278f), y + 0.5f - 131f) <= 15f } }
             for ((x, color) in listOf(270f to skin.header.first, 90f to skin.header.second)) {
                 paint(x - 14, 84.5f, x + 14, 112.5f) { px, py -> color.takeIf { hypot(px + 0.5f - x, py + 0.5f - 98.5f) <= 14f } }
             }
@@ -143,6 +143,22 @@ class BoxDetectorTest {
                 assertTrue("$dots x $rows dots, $share", reading.isSure)
                 assertTrue(BoxDetector.findGrid(frame, found) === found)
             }
+        }
+    }
+
+    /** See [SharedScreen]. */
+    @Test
+    fun readsASharedScreen() {
+        val random = Random(4)
+        for ((i, dots) in listOf(6, 4, 5, 7, 8).withIndex()) for (share in listOf(0f, 0.3f, 0.7f, 0.95f)) {
+            val grid = grid(dots, dots)
+            val position = position(grid, random, share)
+            val frame = SharedScreen.ofFrame(Picture(grid, position.lines, position.boxes, Skin()).draw(), 20 * i)
+            val found = BoxDetector.findGrid(frame)
+            assertEquals("$dots dots, $share", grid.columns to grid.rows, found?.columns to found?.rows)
+            val reading = BoxDetector.read(frame, found!!, SceneDetector.detectTurn(frame)!!)
+            assertEquals("$dots dots, $share", position.board, reading.board)
+            assertTrue("$dots dots, $share", reading.isSure)
         }
     }
 
@@ -209,7 +225,7 @@ class BoxDetectorTest {
                 if (System.getProperty("plato.show") != null) println("$it ${names[style]} lost ${skin.dot} ${skin.dotSize} dots=${grid.columns + 1}x${grid.rows + 1} found=${found?.columns}x${found?.rows} drawn ${position.board.drawn.size}/${grid.layout.lines}")
                 return@repeat
             }
-            val reading = BoxDetector.read(frame, found, Turn(null, 252f, 131f))
+            val reading = BoxDetector.read(frame, found, Turn(null, 252f, 133.5f))
             if (!reading.isSure) unsure[style]++
             if (reading.board.drawn != position.board.drawn) {
                 wrong[style]++
@@ -240,7 +256,7 @@ class BoxDetectorTest {
                 val position = position(grid, random, share)
                 val frame = Picture(grid, position.lines, position.boxes, skin).draw()
                 val found = BoxDetector.findGrid(frame)!!
-                val reading = BoxDetector.read(frame, found, Turn(null, 252f, 131f))
+                val reading = BoxDetector.read(frame, found, Turn(null, 252f, 133.5f))
                 assertEquals("$paint $fill $share", position.board.drawn, reading.board.drawn)
             }
         }
@@ -266,7 +282,7 @@ class BoxDetectorTest {
                 digits.forEachIndexed { i, c -> g.glyph(OpenSans.SEMI_BOLD[c - '0'], x + (i - (digits.length - 1) / 2f) * 7.2f, 94.5f, 8.7f, 0xffffff) }
             }
             val f = Frame(width, image.height, image.getRGB(0, 0, width, image.height, null, 0, width))
-            val scores = BoxDetector.scores(f, Turn(null, 252f, 129.5f), scale)
+            val scores = BoxDetector.scores(f, Turn(null, 252f, 132f), scale)
             assertEquals("$width wide", a to b, scores?.let { it.mine to it.theirs })
         }
     }
@@ -277,7 +293,7 @@ class BoxDetectorTest {
         val lines = IntArray(grid.layout.lines)
         for (l in listOf(3, 12, 40)) lines[l] = 2
         lines[7] = 1
-        val turn = Turn(null, 252f, 131f)
+        val turn = Turn(null, 252f, 133.5f)
         for (part in listOf(0.45f, 0.55f, 0.65f)) {
             val picture = Picture(grid, lines, IntArray(grid.layout.boxes), Skin())
             picture.length[7] = part
@@ -294,7 +310,7 @@ class BoxDetectorTest {
         val lines = IntArray(grid.layout.lines)
         for (box in listOf(6, 18)) for (line in grid.layout.around[box]) lines[line] = 1
         val boxes = IntArray(grid.layout.boxes)
-        val turn = Turn(null, 252f, 131f)
+        val turn = Turn(null, 252f, 133.5f)
         boxes[6] = 1
         assertFalse(BoxDetector.read(Picture(grid, lines, boxes, Skin()).draw(), grid, turn).isSure)
         boxes[18] = 2

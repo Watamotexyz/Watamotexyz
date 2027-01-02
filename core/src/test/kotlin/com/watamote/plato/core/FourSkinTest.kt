@@ -150,7 +150,7 @@ class FourSkinTest {
         val left = if (mineOnTheRight) theirs else mine
         paint(right, Pt(527f, 131.4f), 17.7f, 0f, 17.7f)
         paint(left, Pt(193f, 131.4f), 17.7f, 0f, 17.7f)
-        return Screen(Frame.downscale(pixels, w, h), Turn(null, if (mineOnTheRight) 223f else 137f, 90f))
+        return Screen(Frame.downscale(pixels, w, h), Turn(null, if (mineOnTheRight) 223f else 137f, 92.5f))
     }
 
     /** A legal position where it is my turn, without a winner. */

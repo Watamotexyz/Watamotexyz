@@ -50,28 +50,115 @@ object SceneDetector {
 
     /** @param headerHeight the height of [header] */
     fun detectTurn(f: Frame, headerHeight: Int = header(f.width, f.height).height): Turn? {
-        val w = f.width
-        val mask = BooleanArray(w * headerHeight) { Palette.isTurnPill(f.pixels[it]) }
-        // Closing fills the white text; opening detaches the avatar ring that touches the pill.
-        val solid = Grid.open(Grid.close(mask, w, headerHeight, 3), w, headerHeight, 4)
-        val pill = Grid.blobs(solid, w, headerHeight, 300)
-            .filter { it.width in 45..110 && it.height in 12..36 && it.fill >= 0.7f }
-            .maxByOrNull { it.area } ?: return null
+        // Nothing else there is as wide in this blue: the ring around the player's picture is not, and it can touch the pill.
+        val pills = ArrayList<Pill>()
+        val run = Run()
+        for (y in 0 until headerHeight) {
+            if (!run.find(f, y)) continue
+            if (pills.lastOrNull()?.goesOn(run, y) != true) pills.add(Pill(y))
+            pills.last().add(run, y)
+        }
+        val pill = pills.filter { it.isWhole(f) }.maxByOrNull { it.size } ?: return null
+        val x = (pill.left + pill.right + 1) / 2f
+        val y = (pill.top + pill.bottom + 1) / 2f
         // The badge sits up and to the right of the pill.
-        val x = (pill.minX + pill.maxX + 1) / 2f
-        val y = (pill.minY + pill.maxY + 1) / 2f
-        val badge = medianColor(f, x.toInt() + 20, y.toInt() - 27, 9, minPixels = 20) {
+        val badge = medianColor(f, x.toInt() + 20, y.toInt() - 29, 9, minPixels = 20) {
             saturation(it) > 0.45f && brightness(it) > 0.45f
         }
         return Turn(badge, x, y)
     }
 
+    private class Pill(val top: Int) {
+        var left = Int.MAX_VALUE
+            private set
+        var right = -1
+            private set
+        var bottom = top
+            private set
+        private var blue = 0
+        /** Width of the first row and of the last one. */
+        private var first = 0
+        private var last = 0
+
+        /** A row or two can be spoiled. */
+        fun goesOn(run: Run, y: Int) = y - bottom <= 3 && abs(run.from + run.to - left - right) <= 8
+
+        fun add(run: Run, y: Int) {
+            left = minOf(left, run.from)
+            right = maxOf(right, run.to)
+            bottom = y
+            blue += run.blue
+            last = run.to - run.from
+            if (first == 0) first = last
+        }
+
+        val size get() = (right - left + 1) * (bottom - top + 1)
+
+        /** Round on both sides, and not a part of something larger in this blue, such as a card. */
+        fun isWhole(f: Frame) = right - left in 44..110 && bottom - top in 11..36 && blue >= 0.45f * size &&
+            maxOf(first, last) <= right - left - 5 && ends(f, top - 4) && ends(f, bottom + 4)
+
+        private fun ends(f: Frame, y: Int) = (left + 8..right - 8).count { Palette.isTurnPill(f.at(it, y)) } < 0.6f * (right - left - 15)
+    }
+
+    /** What is wide enough for the pill in a row of pixels: blue, with white text on it. */
+    private class Run {
+        var from = 0
+            private set
+        var to = 0
+            private set
+        var blue = 0
+            private set
+
+        fun find(f: Frame, y: Int): Boolean {
+            val start = y * f.width
+            var some = 0
+            for (x in 0 until f.width step 3) if (Palette.isTurnPill(f.pixels[start + x])) some++
+            if (some < 3) return false
+            var x = 0
+            while (x < f.width) {
+                if (!Palette.isTurnPill(f.pixels[start + x])) {
+                    x++
+                    continue
+                }
+                from = x
+                to = x
+                blue = 0
+                var odd = 0
+                while (x < f.width && x - to <= LONGEST_TEXT && odd < 3) {
+                    val c = f.pixels[start + x]
+                    if (Palette.isTurnPill(c)) {
+                        blue++
+                        to = x
+                        odd = 0
+                    } else if (Palette.isPillText(c)) odd = 0 else odd++
+                    x++
+                }
+                if (to - from in 38..112 && blue >= 8) return true
+                x = to + 1
+            }
+            return false
+        }
+    }
+
     /** The course is framed by brick: the largest brick region spanning most of the screen. */
     fun findArena(f: Frame): Blob? {
         val brick = BooleanArray(f.width * f.height) { Palette.isBrick(f.pixels[it]) }
-        return Grid.closedBlobs(brick, f.width, f.height, 2, 500)
-            .filter { it.width >= f.width * 3 / 4 && it.height >= f.height / 4 }
-            .maxByOrNull { it.area }
+        val regions = Grid.closedBlobs(brick, f.width, f.height, 2, 500)
+        val largest = regions.filter { it.width >= f.width * 3 / 4 && it.height >= f.height / 4 }.maxByOrNull { it.area } ?: return null
+        // Something drawn over the frame can cut it: both parts have the same top, or the same bottom.
+        val parts = regions.filter {
+            it === largest || (it.minX < largest.minX || it.maxX > largest.maxX) && it.height > FRAME &&
+                (abs(it.minY - largest.minY) <= 1 || abs(it.maxY - largest.maxY) <= 1)
+        }
+        if (parts.size == 1) return largest
+        val pixels = IntArray(parts.sumOf { it.area })
+        var n = 0
+        for (part in parts) {
+            part.pixels.copyInto(pixels, n)
+            n += part.area
+        }
+        return Blob(pixels, parts.minOf { it.minX }, parts.minOf { it.minY }, parts.maxOf { it.maxX }, parts.maxOf { it.maxY }, largest.center)
     }
 
     /** The "À vous de jouer !" bubble hides part of the course for a moment. */
@@ -412,15 +499,32 @@ object SceneDetector {
         val glyph = BooleanArray(w * h) { inside[it] && Palette.isArrowGlyph(f.pixels[it]) }
         val mask = BooleanArray(w * h) { glyph[it] || inside[it] && Palette.isArrowGround(f.pixels[it]) }
         val pushes = ArrayList<Pt>()
-        // The start zone has the same green but no arrow glyphs.
+        // The start zone has the same green but no arrow glyphs, and so has the edge of the grass.
         for (zone in Grid.closedBlobs(mask, w, h, 2, 300)) {
-            if (zone.pixels.count { glyph[it] } < 40 || pushes.size >= 100) continue
+            if (zone.pixels.count { glyph[it] } < 40 || pushes.size >= 100 || !isWide(zone, w)) continue
             val own = BooleanArray(w * h)
             zone.pixels.forEach { own[it] = glyph[it] }
             pushes.add(arrowDirection(Grid.blobs(own, w, h, 20), w))
             zone.pixels.forEach { out[it] = pushes.size.toByte() }
         }
         return pushes
+    }
+
+    /** Whether it is a surface, and not lines. */
+    private fun isWide(zone: Blob, w: Int): Boolean {
+        val reach = 3
+        if (zone.width <= 2 * reach || zone.height <= 2 * reach) return false
+        val own = BooleanArray(zone.width * zone.height)
+        for (i in zone.pixels) own[(i / w - zone.minY) * zone.width + i % w - zone.minX] = true
+        var within = 0
+        for (i in zone.pixels) {
+            val x = i % w - zone.minX
+            val y = i / w - zone.minY
+            if (x < reach || y < reach || x >= zone.width - reach || y >= zone.height - reach) continue
+            val at = y * zone.width + x
+            if (own[at - reach] && own[at + reach] && own[at - reach * zone.width] && own[at + reach * zone.width]) within++
+        }
+        return within > 0.3f * zone.area
     }
 
     /** The tail of an arrow is what lies furthest from its center of mass. */
@@ -532,6 +636,8 @@ object SceneDetector {
 
     const val DEFAULT_BALL_RADIUS = 6f
     private const val FRAME = 10 // brick frame thickness
+    /** "votre" is all white in some rows. */
+    private const val LONGEST_TEXT = 40
 
     /** After the numbers of all kinds of [Ground]. */
     private val WATER = Ground.values().size.toByte()

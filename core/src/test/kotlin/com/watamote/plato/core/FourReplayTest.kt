@@ -46,7 +46,7 @@ class FourReplayTest {
     private fun showBoxes(frame: Frame, grid: BoxGrid, turn: Turn?) {
         println("boxes: ${grid.columns} x ${grid.rows} at ${grid.left},${grid.top} pitch ${grid.pitch}")
         val started = System.nanoTime()
-        val reading = BoxDetector.read(frame, grid, turn ?: Turn(null, 251.75f, 131f))
+        val reading = BoxDetector.read(frame, grid, turn ?: Turn(null, 251.75f, 133.5f))
         val board = reading.board
         println("read in ${(System.nanoTime() - started) / 1_000_000} ms, sure ${reading.isSure}, lead ${board.lead}")
         val advised = BoxSolver(grid.layout).advise(BooleanArray(grid.layout.lines) { it in board.drawn }, board.lead, Budget.ofMillis(2000))
