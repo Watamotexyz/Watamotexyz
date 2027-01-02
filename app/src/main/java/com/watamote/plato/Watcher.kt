@@ -94,7 +94,7 @@ class Watcher(
     fun start() {
         capture.onImage = ::onImage
         worker.post(look)
-        later { games.forEach { it.warmUp() } }
+        later { games.filter(::isOn).forEach { it.warmUp() } }
     }
 
     fun close() = games.forEach { it.close() }

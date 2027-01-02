@@ -201,7 +201,8 @@ class ChessGame(host: Host) : Game(host) {
             when {
                 a.mateIn == 1 -> null
                 a.mateIn > 1 -> "Mat en ${a.mateIn}"
-                a.gain > 0 && a.score > -EVEN -> "Tu gagnes ${worth(a.gain)}"
+                // At the beginning a pawn comes and goes: that is only worth telling when it is taken now, or when it counts.
+                a.gain > 0 && a.score > -EVEN && (a.gain > 1 || a.score >= 2 * EVEN || board.taken(a.move) != 0) -> "Tu gagnes ${worth(a.gain)}"
                 isCheck -> "Échec"
                 a.score >= WINNING -> "Position gagnante"
                 a.score >= EVEN -> "Tu as l'avantage"
