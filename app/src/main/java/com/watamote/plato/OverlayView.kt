@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.util.TypedValue
 import android.view.View
 import com.watamote.plato.core.AimReader
+import com.watamote.plato.core.SpellWords
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -36,6 +37,7 @@ class OverlayContent(
     val word: WordDrawing? = null,
     val pick: PickDrawing? = null,
     val pool: PoolDrawing? = null,
+    val spell: SpellDrawing? = null,
     val debug: Bitmap? = null,
     val debugScale: Float = 1f,
     /** Small lines at the bottom, to check what was measured. */
@@ -98,6 +100,14 @@ class BankDrawing(
 
 /** A word to draw with the finger: the middle of its tiles, in order. */
 class WordDrawing(val path: List<PointF>, val radius: Float)
+
+/**
+ * A word to write.
+ * @param grid the one to touch first, or null when that is done
+ * @param keys those to press, in order: the same one can be there several times
+ * @param first which letter of the word the first key writes, from 1
+ */
+class SpellDrawing(val grid: RectF?, val keys: List<RectF>, val first: Int)
 
 /** A card, a tile or a piece to take, and where to put it. */
 class PickDrawing(
@@ -211,6 +221,7 @@ class OverlayView(context: Context) : View(context) {
         c.word?.let { drawWord(canvas, it) }
         c.pick?.let { drawPick(canvas, it) }
         c.pool?.let { drawPool(canvas, it) }
+        c.spell?.let { drawSpell(canvas, it) }
         for ((i, note) in c.notes.asReversed().withIndex()) {
             drawNote(canvas, centerX, location[1] + height - sp(70f + 15f * i), note)
         }
@@ -333,6 +344,37 @@ class OverlayView(context: Context) : View(context) {
             canvas.drawCircle(x, y, r * 0.33f, fill(dark))
             canvas.drawCircle(x, y, r * 0.28f, if (i == 0) fill(link.color) else wordArrow)
             canvas.drawText("${i + 1}", x, y + r * 0.15f, label)
+        }
+        label.textSize = sp(13f)
+    }
+
+    /** Numbers on the corners of the keys: the next one is green. */
+    private fun drawSpell(canvas: Canvas, s: SpellDrawing) {
+        s.grid?.let {
+            val corner = it.width() * 0.11f
+            linkShadow.strokeWidth = sp(5f)
+            link.strokeWidth = sp(3.5f)
+            canvas.drawRoundRect(it, corner, corner, linkShadow)
+            canvas.drawRoundRect(it, corner, corner, link)
+        }
+        val numbers = s.keys.indices.groupBy { s.keys[it] }
+        // The green one is over the others.
+        for ((key, order) in numbers.entries.reversed()) {
+            val isNext = order[0] == 0
+            val corner = key.height() * 0.12f
+            linkShadow.strokeWidth = key.height() * 0.11f
+            canvas.drawRoundRect(key, corner, corner, linkShadow)
+            val line = if (isNext) link else wordLink
+            line.strokeWidth = key.height() * 0.07f
+            canvas.drawRoundRect(key, corner, corner, line)
+            if (s.first + order.last() > SpellWords.LENGTH) continue
+            val text = order.joinToString("·") { "${s.first + it}" }
+            val r = key.height() * 0.16f
+            label.textSize = r * 1.5f
+            val half = maxOf(r, label.measureText(text) / 2 + r * 0.4f)
+            val badge = RectF(key.centerX() - half, key.top - r, key.centerX() + half, key.top + r)
+            canvas.drawRoundRect(badge, r, r, fill(line.color))
+            canvas.drawText(text, badge.centerX(), badge.centerY() + r * 0.53f, label)
         }
         label.textSize = sp(13f)
     }

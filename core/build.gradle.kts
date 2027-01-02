@@ -37,5 +37,7 @@ tasks.test {
     systemProperty("plato.chess", providers.gradleProperty("plato.chess").getOrElse(""))
     // -Pplato.pool=shot.png,... replays real screenshots of billiards.
     systemProperty("plato.pool", providers.gradleProperty("plato.pool").getOrElse(""))
+    // -Pplato.spell=shot.png,... replays real screenshots of Spelldown.
+    systemProperty("plato.spell", providers.gradleProperty("plato.spell").getOrElse(""))
     testLogging { showStandardStreams = true }
 }

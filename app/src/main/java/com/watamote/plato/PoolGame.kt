@@ -473,8 +473,8 @@ class PoolGame(host: Host) : Game(host) {
         const val STILL_MS = 150L
         /** Longer than the header takes to follow a shot. */
         const val UNCLEAR_MS = 2500L
-        /** After that long without a look, nobody knows whether something moved. */
-        const val FORGOTTEN_MS = 1000L
+        /** After that long without a look, nobody knows whether something moved. One look can take a second on a slow phone. */
+        const val FORGOTTEN_MS = 4000L
         /** How long the other player may take before their shot shows. */
         const val LATE_MS = 4000L
         const val THINK_MS = 700L
