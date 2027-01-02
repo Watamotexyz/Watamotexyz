@@ -43,6 +43,10 @@ class SpellGame(host: Host) : Game(host) {
     /** When the letters of the whole word went away, or 0. */
     private var erasedAt = 0L
 
+    /** How many guesses there were just after mine, and when: then it is the turn of the other player, whatever the header still says. */
+    private var countAfterMine = -1
+    private var playedAt = 0L
+
     private val advice get() = advices.getOrNull(chosen)
 
     /** With the keys, once they are there. */
@@ -62,6 +66,7 @@ class SpellGame(host: Host) : Game(host) {
         val frame = sight.frame ?: return leave()
         val found = SpellDetector.find(frame, layout) ?: return leave()
         layout = found
+        if (!asked && sight.time - playedAt < LATE_MS && SpellDetector.guesses(frame, found).sum() == countAfterMine) return Look.MOVING
         val now = SpellDetector.look(frame, found)
         if (now != cells) {
             cells = now
@@ -176,8 +181,13 @@ class SpellGame(host: Host) : Game(host) {
         val isThere = SpellDetector.find(frame, at) === at
         if (presence.isGone(isThere, sight.time)) return done()
         if (!isThere) return
-        // Somebody played: a new mark next to a row.
-        if (SpellDetector.guesses(frame, at) != guesses) return done()
+        // I played: there is a new mark next to a row.
+        val count = SpellDetector.guesses(frame, at)
+        if (count != guesses) {
+            countAfterMine = guesses.sum() + 1
+            playedAt = sight.time
+            return done()
+        }
         val now = SpellDetector.selected(frame, at)
         var hasChanged = now != selected
         selected = now
@@ -252,6 +262,8 @@ class SpellGame(host: Host) : Game(host) {
         const val KEYS = 152
         /** Longer than what the game needs to show the colors, or that my turn is over. */
         const val REFUSED_MS = 1500L
+        /** How long the header can take to say that my turn is over. */
+        const val LATE_MS = 4000L
         /** From the first row of the grids up to the scores. */
         const val SCORES = 146f
         /** Our frame must not hide the marks that tell who made a guess. */
